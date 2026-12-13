@@ -12,20 +12,25 @@ public partial class FlyoutWindow : Window
 {
     private readonly AppSettings _settings;
     private readonly HardwareMonitorService _monitor;
+    private readonly TaskbarWidgetWindow? _widgetWindow;
     private TelemetrySnapshot _lastSnap = new();
     private System.Drawing.Rectangle? _lastWidgetRect;
     private bool _allowClose;
+    private bool _syncingLayoutSliders;
+    private bool _initialized;
 
     public event Action? SettingsChanged;
     public event Action? QuitRequested;
 
-    public FlyoutWindow(AppSettings settings, HardwareMonitorService monitor)
+    public FlyoutWindow(AppSettings settings, HardwareMonitorService monitor, TaskbarWidgetWindow? widgetWindow = null)
     {
         _settings = settings;
         _monitor = monitor;
+        _widgetWindow = widgetWindow;
         InitializeComponent();
         Loaded += (_, _) => ApplyDwmWindowChrome();
         RefreshButtonLabels();
+        _initialized = true;
     }
 
     private void ApplyDwmWindowChrome()
@@ -441,6 +446,120 @@ public partial class FlyoutWindow : Window
             _ => "Bar: Always Bat"
         };
         StartupBtn.Content = StartupManager.IsAutoStartEnabled() ? "Auto-Start: On" : "Auto-Start: Off";
+        SyncLayoutControls();
+    }
+
+    public void OpenLayoutSection()
+    {
+        LayoutCard.Visibility = Visibility.Visible;
+        ResizeMoveBtn.Content = "Hide Resize & Move";
+        SyncLayoutControls();
+        if (IsVisible && _lastWidgetRect.HasValue)
+            PositionNearTaskbarWidget(_lastWidgetRect.Value);
+    }
+
+    public void SyncLayoutControls()
+    {
+        _syncingLayoutSliders = true;
+        try
+        {
+            double clampedScale = Math.Clamp(_settings.WidgetScale, 0.75, 1.40);
+            ScaleSlider.Value = clampedScale;
+            ScaleValueText.Text = $"{Math.Round(clampedScale * 100):0}%";
+
+            var (curX, maxX) = _widgetWindow != null ? _widgetWindow.GetPositionBounds() : (1400, 1790);
+            double ratio = _settings.UseCustomPosition
+                ? Math.Clamp(_settings.CustomXRatio, 0.0, 1.0)
+                : (maxX > 0 ? Math.Clamp((double)curX / maxX, 0.0, 1.0) : 0.75);
+            PosSlider.Value = ratio;
+
+            if (_settings.UseCustomPosition)
+            {
+                int px = (int)Math.Round(ratio * Math.Max(1, maxX));
+                PosValueText.Text = $"X: {px} px";
+                ApplyBadgeStyle(PosModeBadge, PosModeText, "CUSTOM", WpfColor.FromRgb(253, 224, 71));
+            }
+            else
+            {
+                PosValueText.Text = "Auto (Left of Tray)";
+                ApplyBadgeStyle(PosModeBadge, PosModeText, "AUTO", WpfColor.FromRgb(110, 231, 183));
+            }
+
+            bool dragOn = _widgetWindow?.DragUnlocked ?? false;
+            DragToggleBtn.Content = dragOn ? "Drag on Taskbar: ON" : "Drag on Taskbar: Off";
+            DragToggleBtn.Foreground = new SolidColorBrush(dragOn
+                ? WpfColor.FromRgb(110, 231, 183)
+                : WpfColor.FromRgb(203, 213, 225));
+        }
+        finally
+        {
+            _syncingLayoutSliders = false;
+        }
+    }
+
+    private void ToggleLayoutCard_Click(object sender, RoutedEventArgs e)
+    {
+        bool nextVis = LayoutCard.Visibility != Visibility.Visible;
+        LayoutCard.Visibility = nextVis ? Visibility.Visible : Visibility.Collapsed;
+        ResizeMoveBtn.Content = nextVis ? "Hide Resize & Move" : "Resize & Move";
+        if (nextVis) SyncLayoutControls();
+        if (IsVisible && _lastWidgetRect.HasValue)
+            PositionNearTaskbarWidget(_lastWidgetRect.Value);
+    }
+
+    private void ScaleSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_initialized || _syncingLayoutSliders) return;
+        double snapped = Math.Round(e.NewValue * 20.0) / 20.0; // 5% steps
+        _settings.WidgetScale = Math.Clamp(snapped, 0.75, 1.40);
+        ScaleValueText.Text = $"{Math.Round(_settings.WidgetScale * 100):0}%";
+        _settings.Save();
+        SettingsChanged?.Invoke();
+        if (_widgetWindow != null && IsVisible)
+            PositionNearTaskbarWidget(_widgetWindow.GetScreenRect());
+    }
+
+    private void PosSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_initialized || _syncingLayoutSliders) return;
+        _settings.UseCustomPosition = true;
+        _settings.CustomXRatio = Math.Clamp(e.NewValue, 0.0, 1.0);
+        _settings.Save();
+        SettingsChanged?.Invoke();
+        SyncLayoutControls();
+        if (_widgetWindow != null && IsVisible)
+            PositionNearTaskbarWidget(_widgetWindow.GetScreenRect());
+    }
+
+    private void ToggleDragMove_Click(object sender, RoutedEventArgs e)
+    {
+        if (_widgetWindow == null) return;
+        _widgetWindow.DragUnlocked = !_widgetWindow.DragUnlocked;
+        SyncLayoutControls();
+        SettingsChanged?.Invoke();
+    }
+
+    private void SnapAutoPos_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.UseCustomPosition = false;
+        if (_widgetWindow != null) _widgetWindow.DragUnlocked = false;
+        _settings.Save();
+        SettingsChanged?.Invoke();
+        SyncLayoutControls();
+        if (_widgetWindow != null && IsVisible)
+            PositionNearTaskbarWidget(_widgetWindow.GetScreenRect());
+    }
+
+    private void ResetLayout_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.WidgetScale = 1.0;
+        _settings.UseCustomPosition = false;
+        if (_widgetWindow != null) _widgetWindow.DragUnlocked = false;
+        _settings.Save();
+        SettingsChanged?.Invoke();
+        SyncLayoutControls();
+        if (_widgetWindow != null && IsVisible)
+            PositionNearTaskbarWidget(_widgetWindow.GetScreenRect());
     }
 
     private string GetThermalStatusLabel(double? tempC)

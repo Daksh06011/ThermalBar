@@ -17,6 +17,12 @@ public sealed class TaskbarWidgetWindow : NativeWindow, IDisposable
     private bool _mouseTracking;
     private bool _hiddenForFullscreen;
     private bool _disposed;
+    private bool _dragUnlocked;
+    private bool _isDragging;
+    private int _dragStartScreenX;
+    private int _dragStartWidgetX;
+    private int _currentX;
+    private int _maxTravelX = 1200;
 
     private string _lastRenderKey = "";
     private int _lastWidthPx;
@@ -25,8 +31,25 @@ public sealed class TaskbarWidgetWindow : NativeWindow, IDisposable
     public event Action? LeftClicked;
     public event Action<Point>? RightClicked;
     public event Action? DeviceTopologyChanged;
+    public event Action? PositionMoved;
 
     private const int WM_DEVICECHANGE = 0x0219;
+    private const int WM_LBUTTONDOWN = 0x0201;
+    private const int WM_SETCURSOR = 0x0020;
+
+    public bool DragUnlocked
+    {
+        get => _dragUnlocked;
+        set => _dragUnlocked = value;
+    }
+
+    public (int x, int maxX) GetPositionBounds() => (_currentX, _maxTravelX);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetCapture(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool ReleaseCapture();
 
     [StructLayout(LayoutKind.Sequential)]
     private struct BITMAPINFOHEADER
@@ -137,10 +160,14 @@ public sealed class TaskbarWidgetWindow : NativeWindow, IDisposable
 
         bool showBat = TaskbarRenderer.ShouldShowBatteryColumn(_latestSnapshot, _settings);
         int heightPx = tbRect.Height;
-        int logicalW = TaskbarRenderer.GetLogicalSize(_settings.StyleMode, (int)Math.Round(heightPx / scale), showBat).Width;
+        int logicalW = TaskbarRenderer.GetLogicalSize(_settings.StyleMode, (int)Math.Round(heightPx / scale), showBat, _settings.WidgetScale).Width;
         int widthPx = Math.Max(40, (int)Math.Round(logicalW * scale));
 
-        int targetX = ComputeLeftOfTrayX(tb, tbRect, widthPx, scale);
+        _maxTravelX = Math.Max(1, tbRect.Width - widthPx);
+        int targetX = _settings.UseCustomPosition
+            ? Math.Clamp((int)Math.Round(_settings.CustomXRatio * _maxTravelX), 0, _maxTravelX)
+            : ComputeLeftOfTrayX(tb, tbRect, widthPx, scale);
+        _currentX = targetX;
         int targetY = 0;
 
         NativeMethods.SetWindowPos(
@@ -157,6 +184,7 @@ public sealed class TaskbarWidgetWindow : NativeWindow, IDisposable
         string renderKey = string.Join("|",
             _settings.StyleMode,
             _settings.BatteryMode,
+            Math.Round(_settings.WidgetScale, 2),
             showBat,
             _settings.UseFahrenheit,
             _settings.ShowPillBackground,
@@ -334,7 +362,37 @@ public sealed class TaskbarWidgetWindow : NativeWindow, IDisposable
                 m.Result = (IntPtr)NativeMethods.HTCLIENT;
                 return;
 
+            case WM_SETCURSOR:
+                if (_dragUnlocked)
+                {
+                    Cursor.Current = Cursors.SizeWE;
+                    m.Result = (IntPtr)1;
+                    return;
+                }
+                break;
+
+            case WM_LBUTTONDOWN:
+                if (_dragUnlocked)
+                {
+                    _isDragging = true;
+                    _dragStartScreenX = Cursor.Position.X;
+                    _dragStartWidgetX = _currentX;
+                    SetCapture(Handle);
+                    return;
+                }
+                break;
+
             case NativeMethods.WM_MOUSEMOVE:
+                if (_isDragging)
+                {
+                    int delta = Cursor.Position.X - _dragStartScreenX;
+                    int nextX = Math.Clamp(_dragStartWidgetX + delta, 0, Math.Max(1, _maxTravelX));
+                    _settings.UseCustomPosition = true;
+                    _settings.CustomXRatio = (double)nextX / Math.Max(1, _maxTravelX);
+                    RepositionAndRender(forceRender: false);
+                    PositionMoved?.Invoke();
+                    return;
+                }
                 if (!_mouseTracking)
                 {
                     var tme = new NativeMethods.TRACKMOUSEEVENT
@@ -363,6 +421,14 @@ public sealed class TaskbarWidgetWindow : NativeWindow, IDisposable
                 break;
 
             case NativeMethods.WM_LBUTTONUP:
+                if (_isDragging)
+                {
+                    _isDragging = false;
+                    ReleaseCapture();
+                    _settings.Save();
+                    PositionMoved?.Invoke();
+                    return;
+                }
                 LeftClicked?.Invoke();
                 return;
 

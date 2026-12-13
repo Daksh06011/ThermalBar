@@ -12,7 +12,7 @@ dotnet publish (Join-Path $root 'ThermalBar.csproj') `
     -o $pubDir
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed" }
 
-$version = '1.2.0'
+$version = '1.3.0'
 $payloadExe = Join-Path $pubDir 'ThermalBar.exe'
 $portableZip = Join-Path $outDir "ThermalBar-Portable-v$version-win-x64.zip"
 if (Test-Path $portableZip) { Remove-Item $portableZip -Force }

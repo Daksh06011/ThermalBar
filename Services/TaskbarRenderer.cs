@@ -63,25 +63,30 @@ public static class TaskbarRenderer
         return parts[0].Length > 10 ? parts[0][..10] : parts[0];
     }
 
-    public static System.Drawing.Size GetLogicalSize(TaskbarStyleMode mode, int taskbarHeightLogical, bool showBattery)
+    public static System.Drawing.Size GetLogicalSize(TaskbarStyleMode mode, int taskbarHeightLogical, bool showBattery, double widgetScale = 1.0)
     {
         int h = Math.Max(36, taskbarHeightLogical);
+        double ws = Math.Clamp(widgetScale, 0.75, 1.40);
+        int baseW;
         if (!showBattery)
         {
-            return mode switch
+            baseW = mode switch
             {
-                TaskbarStyleMode.CompactInline => new System.Drawing.Size(148, h),
-                TaskbarStyleMode.ProMetrics => new System.Drawing.Size(176, h),
-                _ => new System.Drawing.Size(128, h)
+                TaskbarStyleMode.CompactInline => 148,
+                TaskbarStyleMode.ProMetrics => 176,
+                _ => 128
             };
         }
-
-        return mode switch
+        else
         {
-            TaskbarStyleMode.CompactInline => new System.Drawing.Size(214, h),
-            TaskbarStyleMode.ProMetrics => new System.Drawing.Size(262, h),
-            _ => new System.Drawing.Size(184, h)
-        };
+            baseW = mode switch
+            {
+                TaskbarStyleMode.CompactInline => 214,
+                TaskbarStyleMode.ProMetrics => 262,
+                _ => 184
+            };
+        }
+        return new System.Drawing.Size((int)Math.Round(baseW * ws), h);
     }
 
     public static byte[] RenderTaskbarPbgraBytes(
@@ -96,6 +101,7 @@ public static class TaskbarRenderer
         double wDip = widthPx / scale;
         double hDip = heightPx / scale;
         double dpi = 96.0 * scale;
+        double ws = Math.Clamp(settings.WidgetScale, 0.75, 1.40);
 
         var visual = new DrawingVisual();
         TextOptions.SetTextFormattingMode(visual, TextFormattingMode.Display);
@@ -104,10 +110,8 @@ public static class TaskbarRenderer
         using (var dc = visual.RenderOpen())
         {
             double pillMarginX = 2.0;
-            double pillH = settings.StyleMode == TaskbarStyleMode.CompactInline
-                ? Math.Min(hDip - 12.0, 32.0)
-                : Math.Min(hDip - 8.0, 38.0);
-            pillH = Math.Max(26.0, pillH);
+            double basePillH = settings.StyleMode == TaskbarStyleMode.CompactInline ? 32.0 : 38.0;
+            double pillH = Math.Clamp(basePillH * (0.65 + 0.35 * ws), 24.0, Math.Max(26.0, hDip - 3.0));
             double pillY = Math.Round((hDip - pillH) / 2.0);
             var pillRect = new WpfRect(pillMarginX, pillY, wDip - pillMarginX * 2, pillH);
 
@@ -180,12 +184,15 @@ public static class TaskbarRenderer
             var (batLbl, batNum, batSub, batPct, batWireless, batKind, batPlugged) = GetBatteryColumnData(snap);
             WpfColor batCol = ToWpfColor(GetBatteryColor(batPct, batPlugged, isLightTaskbar));
 
+            // Scale typography gently while keeping vertical fit safe inside taskbar height
+            double ts = Math.Clamp(0.45 + 0.55 * ws, 0.82, Math.Min(1.22, (pillRect.Height - 4.0) / 34.0));
+
             if (settings.StyleMode == TaskbarStyleMode.CompactInline)
             {
-                DrawCompactColumn(dc, col0, "CPU", cpuNum, snap.CpuTempC.HasValue ? unitStr : "", cpuCol, labelBrush, mutedBrush, dpi);
-                DrawCompactColumn(dc, col1, "GPU", gpuNum, gpuNum == "IDLE" || !snap.GpuTempC.HasValue ? "" : unitStr, gpuCol, labelBrush, mutedBrush, dpi);
+                DrawCompactColumn(dc, col0, "CPU", cpuNum, snap.CpuTempC.HasValue ? unitStr : "", cpuCol, labelBrush, mutedBrush, dpi, ts);
+                DrawCompactColumn(dc, col1, "GPU", gpuNum, gpuNum == "IDLE" || !snap.GpuTempC.HasValue ? "" : unitStr, gpuCol, labelBrush, mutedBrush, dpi, ts);
                 if (hasBat)
-                    DrawCompactColumn(dc, col2, batLbl, batNum, batPct.HasValue ? "%" : "", batCol, labelBrush, mutedBrush, dpi);
+                    DrawCompactColumn(dc, col2, batLbl, batNum, batPct.HasValue ? "%" : "", batCol, labelBrush, mutedBrush, dpi, ts);
             }
             else if (settings.StyleMode == TaskbarStyleMode.ProMetrics)
             {
@@ -198,10 +205,10 @@ public static class TaskbarRenderer
                         ? $"{snap.GpuLoadPct ?? 0:0}% · {snap.GpuPowerW:0}W"
                         : $"{snap.GpuLoadPct ?? 0:0}%");
 
-                DrawProColumn(dc, col0, "CPU", cpuNum, snap.CpuTempC.HasValue ? unitStr : "", cpuSub, cpuCol, labelBrush, mutedBrush, dpi);
-                DrawProColumn(dc, col1, "GPU", gpuNum, gpuNum == "IDLE" || !snap.GpuTempC.HasValue ? "" : unitStr, gpuSub, gpuCol, labelBrush, mutedBrush, dpi);
+                DrawProColumn(dc, col0, "CPU", cpuNum, snap.CpuTempC.HasValue ? unitStr : "", cpuSub, cpuCol, labelBrush, mutedBrush, dpi, ts);
+                DrawProColumn(dc, col1, "GPU", gpuNum, gpuNum == "IDLE" || !snap.GpuTempC.HasValue ? "" : unitStr, gpuSub, gpuCol, labelBrush, mutedBrush, dpi, ts);
                 if (hasBat)
-                    DrawProColumn(dc, col2, batLbl, batNum, batPct.HasValue ? "%" : "", batSub, batCol, labelBrush, mutedBrush, dpi);
+                    DrawProColumn(dc, col2, batLbl, batNum, batPct.HasValue ? "%" : "", batSub, batCol, labelBrush, mutedBrush, dpi, ts);
             }
             else
             {
@@ -209,10 +216,10 @@ public static class TaskbarRenderer
                 double? gpuRatio = snap.GpuTempC.HasValue ? Math.Clamp((snap.GpuTempC.Value - 30.0) / 68.0, 0.08, 1.0) : null;
                 double? batRatio = batPct.HasValue ? Math.Clamp(batPct.Value / 100.0, 0.06, 1.0) : null;
 
-                DrawTwoLineColumn(dc, col0, "CPU", cpuNum, snap.CpuTempC.HasValue ? unitStr : "", cpuRatio, cpuCol, labelCol, isLightTaskbar, dpi);
-                DrawTwoLineColumn(dc, col1, "GPU", gpuNum, gpuNum == "IDLE" || !snap.GpuTempC.HasValue ? "" : unitStr, gpuRatio, gpuCol, labelCol, isLightTaskbar, dpi);
+                DrawTwoLineColumn(dc, col0, "CPU", cpuNum, snap.CpuTempC.HasValue ? unitStr : "", cpuRatio, cpuCol, labelCol, isLightTaskbar, dpi, ts);
+                DrawTwoLineColumn(dc, col1, "GPU", gpuNum, gpuNum == "IDLE" || !snap.GpuTempC.HasValue ? "" : unitStr, gpuRatio, gpuCol, labelCol, isLightTaskbar, dpi, ts);
                 if (hasBat)
-                    DrawTwoLineColumn(dc, col2, batLbl, batNum, batPct.HasValue ? "%" : "", batRatio, batCol, labelCol, isLightTaskbar, dpi);
+                    DrawTwoLineColumn(dc, col2, batLbl, batNum, batPct.HasValue ? "%" : "", batRatio, batCol, labelCol, isLightTaskbar, dpi, ts);
             }
         }
 
@@ -233,28 +240,29 @@ public static class TaskbarRenderer
         WpfColor accentCol,
         WpfColor labelCol,
         bool isLight,
-        double dpi)
+        double dpi,
+        double ts)
     {
-        var labelFt = MakeText(label, 8.2, FontWeights.Bold, FrozenBrush(labelCol), dpi);
-        var numFt = MakeText(mainNum, 13.5, FontWeights.Bold, FrozenBrush(accentCol), dpi);
+        var labelFt = MakeText(label, 8.2 * ts, FontWeights.Bold, FrozenBrush(labelCol), dpi);
+        var numFt = MakeText(mainNum, 13.5 * ts, FontWeights.Bold, FrozenBrush(accentCol), dpi);
         WpfColor unitCol = WpfColor.FromArgb(205, accentCol.R, accentCol.G, accentCol.B);
-        var unitFt = MakeText(unitText, 9.2, FontWeights.SemiBold, FrozenBrush(unitCol), dpi);
+        var unitFt = MakeText(unitText, 9.2 * ts, FontWeights.SemiBold, FrozenBrush(unitCol), dpi);
 
         // Top row: unified 5px status dot + crisp uppercase label across CPU, GPU, and Battery
         double topY = box.Top + 0.5;
-        double dotSize = 5.0;
-        double row1W = dotSize + 3.5 + labelFt.Width;
+        double dotSize = Math.Max(4.0, 5.0 * ts);
+        double row1W = dotSize + 3.5 * ts + labelFt.Width;
         double row1X = box.Left + (box.Width - row1W) / 2.0;
 
         var dotBrush = FrozenBrush(accentCol);
         double cy = topY + labelFt.Height / 2.0;
         dc.DrawEllipse(dotBrush, null, new WpfPoint(row1X + dotSize / 2.0, cy), dotSize / 2.0, dotSize / 2.0);
-        dc.DrawText(labelFt, new WpfPoint(Math.Round(row1X + dotSize + 3.5), Math.Round(topY)));
+        dc.DrawText(labelFt, new WpfPoint(Math.Round(row1X + dotSize + 3.5 * ts), Math.Round(topY)));
 
         // Middle row: Large crisp number + lighter unit suffix
         double row2W = numFt.Width + (string.IsNullOrEmpty(unitText) ? 0 : 1.0 + unitFt.Width);
         double row2X = Math.Round(box.Left + (box.Width - row2W) / 2.0);
-        double row2Y = Math.Round(topY + labelFt.Height - 2.0);
+        double row2Y = Math.Round(topY + labelFt.Height - 2.0 * ts);
         dc.DrawText(numFt, new WpfPoint(row2X, row2Y));
         if (!string.IsNullOrEmpty(unitText))
         {
@@ -262,8 +270,8 @@ public static class TaskbarRenderer
         }
 
         // Bottom razor-clean 2px progress bar
-        double barH = 2.0;
-        double barW = Math.Max(14, box.Width - 14.0);
+        double barH = Math.Max(2.0, 2.0 * ts);
+        double barW = Math.Max(14, box.Width - 14.0 * ts);
         double barX = Math.Round(box.Left + (box.Width - barW) / 2.0);
         double barY = Math.Round(box.Bottom - barH - 0.5);
 
@@ -286,21 +294,22 @@ public static class TaskbarRenderer
         WpfColor accentCol,
         WpfBrush labelBrush,
         WpfBrush mutedBrush,
-        double dpi)
+        double dpi,
+        double ts)
     {
-        var lblFt = MakeText(label, 8.5, FontWeights.Bold, labelBrush, dpi);
-        var numFt = MakeText(mainNum, 12.0, FontWeights.Bold, FrozenBrush(accentCol), dpi);
-        var unitFt = MakeText(unitText, 8.8, FontWeights.SemiBold, FrozenBrush(WpfColor.FromArgb(205, accentCol.R, accentCol.G, accentCol.B)), dpi);
+        var lblFt = MakeText(label, 8.5 * ts, FontWeights.Bold, labelBrush, dpi);
+        var numFt = MakeText(mainNum, 12.0 * ts, FontWeights.Bold, FrozenBrush(accentCol), dpi);
+        var unitFt = MakeText(unitText, 8.8 * ts, FontWeights.SemiBold, FrozenBrush(WpfColor.FromArgb(205, accentCol.R, accentCol.G, accentCol.B)), dpi);
 
-        double dotD = 5.0;
-        double totalW = dotD + 4.0 + lblFt.Width + 4.0 + numFt.Width + (string.IsNullOrEmpty(unitText) ? 0 : 0.8 + unitFt.Width);
+        double dotD = Math.Max(4.0, 5.0 * ts);
+        double totalW = dotD + 4.0 * ts + lblFt.Width + 4.0 * ts + numFt.Width + (string.IsNullOrEmpty(unitText) ? 0 : 0.8 + unitFt.Width);
         double x = Math.Round(box.Left + Math.Max(0, (box.Width - totalW) / 2.0));
         double cy = box.Top + box.Height / 2.0;
 
         dc.DrawEllipse(FrozenBrush(accentCol), null, new WpfPoint(x + dotD / 2.0, cy), dotD / 2.0, dotD / 2.0);
-        x += dotD + 4.0;
+        x += dotD + 4.0 * ts;
         dc.DrawText(lblFt, new WpfPoint(x, Math.Round(cy - lblFt.Height / 2.0 + 0.5)));
-        x += lblFt.Width + 4.0;
+        x += lblFt.Width + 4.0 * ts;
         double numY = Math.Round(cy - numFt.Height / 2.0);
         dc.DrawText(numFt, new WpfPoint(x, numY));
         if (!string.IsNullOrEmpty(unitText))
@@ -319,25 +328,26 @@ public static class TaskbarRenderer
         WpfColor accentCol,
         WpfBrush labelBrush,
         WpfBrush mutedBrush,
-        double dpi)
+        double dpi,
+        double ts)
     {
-        var lblFt = MakeText(label, 8.2, FontWeights.Bold, labelBrush, dpi);
-        var numFt = MakeText(mainNum, 12.0, FontWeights.Bold, FrozenBrush(accentCol), dpi);
-        var unitFt = MakeText(unitText, 8.8, FontWeights.SemiBold, FrozenBrush(WpfColor.FromArgb(205, accentCol.R, accentCol.G, accentCol.B)), dpi);
-        var subFt = MakeText(subText, 8.2, FontWeights.Normal, mutedBrush, dpi);
+        var lblFt = MakeText(label, 8.2 * ts, FontWeights.Bold, labelBrush, dpi);
+        var numFt = MakeText(mainNum, 12.0 * ts, FontWeights.Bold, FrozenBrush(accentCol), dpi);
+        var unitFt = MakeText(unitText, 8.8 * ts, FontWeights.SemiBold, FrozenBrush(WpfColor.FromArgb(205, accentCol.R, accentCol.G, accentCol.B)), dpi);
+        var subFt = MakeText(subText, 8.2 * ts, FontWeights.Normal, mutedBrush, dpi);
 
-        double row1W = lblFt.Width + 4.0 + numFt.Width + (string.IsNullOrEmpty(unitText) ? 0 : 0.8 + unitFt.Width);
+        double row1W = lblFt.Width + 4.0 * ts + numFt.Width + (string.IsNullOrEmpty(unitText) ? 0 : 0.8 + unitFt.Width);
         double row1X = Math.Round(box.Left + Math.Max(0, (box.Width - row1W) / 2.0));
         double topY = Math.Round(box.Top + 1.5);
 
         dc.DrawText(lblFt, new WpfPoint(row1X, Math.Round(topY + numFt.Baseline - lblFt.Baseline)));
-        double numX = row1X + lblFt.Width + 4.0;
+        double numX = row1X + lblFt.Width + 4.0 * ts;
         dc.DrawText(numFt, new WpfPoint(numX, topY));
         if (!string.IsNullOrEmpty(unitText))
             dc.DrawText(unitFt, new WpfPoint(numX + numFt.Width + 0.8, topY + numFt.Baseline - unitFt.Baseline));
 
         double subX = Math.Round(box.Left + Math.Max(0, (box.Width - subFt.Width) / 2.0));
-        dc.DrawText(subFt, new WpfPoint(subX, Math.Round(topY + numFt.Height - 1.5)));
+        dc.DrawText(subFt, new WpfPoint(subX, Math.Round(topY + numFt.Height - 1.5 * ts)));
     }
 
     private static FormattedText MakeText(string text, double emSize, FontWeight weight, WpfBrush brush, double dpi)

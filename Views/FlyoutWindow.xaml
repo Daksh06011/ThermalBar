@@ -59,6 +59,54 @@
             <Setter Property="Padding" Value="12,10"/>
             <Setter Property="Margin" Value="0,0,0,8"/>
         </Style>
+
+        <Style x:Key="FluentSlider" TargetType="Slider">
+            <Setter Property="IsMoveToPointEnabled" Value="True"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid VerticalAlignment="Center" Height="20">
+                            <Border Height="4" CornerRadius="2" Background="#26FFFFFF" VerticalAlignment="Center"/>
+                            <Track x:Name="PART_Track">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="Slider.DecreaseLarge" IsTabStop="False">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Border Height="4" CornerRadius="2" Background="#6EE7B7" VerticalAlignment="Center"/>
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="Slider.IncreaseLarge" IsTabStop="False">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Border Background="Transparent"/>
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Width="13" Height="13">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Ellipse x:Name="dot" Fill="#F8FAFC" Stroke="#6EE7B7" StrokeThickness="2"/>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="dot" Property="Fill" Value="#6EE7B7"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <Border CornerRadius="12"
@@ -293,6 +341,46 @@
                 </StackPanel>
             </Border>
 
+            <!-- Size & Position Card (Toggled via Resize & Move button) -->
+            <Border x:Name="LayoutCard" Style="{StaticResource TelemetryCard}" Margin="0,0,0,10" Visibility="Collapsed">
+                <StackPanel>
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse Width="6" Height="6" Fill="#6EE7B7" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBlock Text="RESIZE &amp; MOVE" Foreground="#94A3B8" FontSize="10" FontWeight="Bold" VerticalAlignment="Center"/>
+                            <Border x:Name="PosModeBadge" Style="{StaticResource StatusBadge}" Background="#186EE7B7" BorderBrush="#356EE7B7" Margin="8,0,0,0">
+                                <TextBlock x:Name="PosModeText" Text="AUTO" FontSize="9" FontWeight="Bold" Foreground="#6EE7B7"/>
+                            </Border>
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="Reset Layout" Style="{StaticResource PillToggle}" Click="ResetLayout_Click" Padding="8,2" FontSize="10"/>
+                    </Grid>
+
+                    <!-- Size Slider -->
+                    <Grid Margin="0,0,0,2">
+                        <TextBlock Text="WIDGET SIZE" Foreground="#64748B" FontSize="9" FontWeight="Bold"/>
+                        <TextBlock x:Name="ScaleValueText" Text="100%" Foreground="#E2E8F0" FontSize="11" FontWeight="Bold" HorizontalAlignment="Right"/>
+                    </Grid>
+                    <Slider x:Name="ScaleSlider" Style="{StaticResource FluentSlider}" Minimum="0.75" Maximum="1.40" SmallChange="0.05" LargeChange="0.10" ValueChanged="ScaleSlider_ValueChanged" Margin="0,0,0,6"/>
+
+                    <!-- Position Slider -->
+                    <Grid Margin="0,0,0,2">
+                        <TextBlock Text="TASKBAR POSITION (LEFT ↔ RIGHT)" Foreground="#64748B" FontSize="9" FontWeight="Bold"/>
+                        <TextBlock x:Name="PosValueText" Text="Auto" Foreground="#E2E8F0" FontSize="11" FontWeight="Bold" HorizontalAlignment="Right"/>
+                    </Grid>
+                    <Slider x:Name="PosSlider" Style="{StaticResource FluentSlider}" Minimum="0.0" Maximum="1.0" SmallChange="0.02" LargeChange="0.08" ValueChanged="PosSlider_ValueChanged" Margin="0,0,0,8"/>
+
+                    <!-- Quick Layout Actions -->
+                    <UniformGrid Columns="2">
+                        <Button x:Name="DragToggleBtn" Content="Drag on Taskbar: Off" Style="{StaticResource PillToggle}" Click="ToggleDragMove_Click" Margin="0,0,6,0" Padding="8,4" FontSize="10.5"/>
+                        <Button Content="Snap Back to Auto" Style="{StaticResource PillToggle}" Click="SnapAutoPos_Click" Padding="8,4" FontSize="10.5"/>
+                    </UniformGrid>
+                </StackPanel>
+            </Border>
+
             <!-- Quick Controls Bar -->
             <UniformGrid Columns="3" Margin="0,0,0,8">
                 <Button x:Name="StyleBtn" Content="Style: 2-Line" Style="{StaticResource PillToggle}" Click="CycleStyle_Click" Margin="0,0,6,6"/>
@@ -305,8 +393,11 @@
 
             <!-- Footer -->
             <Grid>
-                <TextBlock x:Name="FooterHintText" Text="Right-click taskbar badge for menu · Click badge to toggle"
-                           Foreground="#64748B" FontSize="10" VerticalAlignment="Center"/>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="ResizeMoveBtn" Content="Resize &amp; Move" Style="{StaticResource PillToggle}" Click="ToggleLayoutCard_Click" Padding="9,4" Margin="0,0,8,0"/>
+                    <TextBlock x:Name="FooterHintText" Text="Right-click pill for more"
+                               Foreground="#64748B" FontSize="10" VerticalAlignment="Center"/>
+                </StackPanel>
                 <Button Content="Quit App" Style="{StaticResource PillToggle}" Click="QuitApp_Click" HorizontalAlignment="Right" Foreground="#FCA5A5"/>
             </Grid>
         </StackPanel>

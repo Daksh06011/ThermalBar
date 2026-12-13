@@ -13,8 +13,8 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("ThermalBar Universal Setup")]
 [assembly: AssemblyProduct("ThermalBar")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 namespace ThermalBarSetup
 {
@@ -105,7 +105,7 @@ namespace ThermalBarSetup
             };
             var lblBadge = new Label
             {
-                Text = "v1.2.0 Universal",
+                Text = "v1.3.0 Universal",
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(110, 231, 183),
                 BackColor = Color.FromArgb(20, 62, 52),
@@ -670,7 +670,7 @@ namespace ThermalBarSetup
             using (var uninstKey = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\ThermalBar"))
             {
                 uninstKey.SetValue("DisplayName", "ThermalBar - Taskbar Temp & Battery Monitor");
-                uninstKey.SetValue("DisplayVersion", "1.2.0");
+                uninstKey.SetValue("DisplayVersion", "1.3.0");
                 uninstKey.SetValue("Publisher", "Daksh06011");
                 uninstKey.SetValue("InstallLocation", _installDir);
                 uninstKey.SetValue("DisplayIcon", exePath);

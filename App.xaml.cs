@@ -91,7 +91,7 @@ public partial class App : System.Windows.Application
             _taskbarWidget = new TaskbarWidgetWindow(_settings);
             LogDiag($"TaskbarWidget handle={_taskbarWidget.Handle} rect={_taskbarWidget.GetScreenRect()}");
             LogDiag("Creating flyout...");
-            _flyout = new FlyoutWindow(_settings, _monitor);
+            _flyout = new FlyoutWindow(_settings, _monitor, _taskbarWidget);
             LogDiag("Building menu...");
             BuildContextMenu();
             LogDiag("Initializing tray icon...");
@@ -99,6 +99,15 @@ public partial class App : System.Windows.Application
 
             _taskbarWidget.LeftClicked += ToggleFlyout;
             _taskbarWidget.RightClicked += pt => ShowContextMenu(pt);
+            _taskbarWidget.PositionMoved += () =>
+            {
+                if (_flyout.IsVisible)
+                {
+                    _flyout.SyncLayoutControls();
+                    _flyout.PositionNearTaskbarWidget(_taskbarWidget.GetScreenRect());
+                }
+                SyncMenuChecks();
+            };
             _taskbarWidget.DeviceTopologyChanged += () =>
             {
                 _monitor?.RefreshWirelessDevices();
@@ -236,7 +245,7 @@ public partial class App : System.Windows.Application
         };
     }
 
-    private ToolStripMenuItem? _miTwoLine, _miCompact, _miPro, _miBatAuto, _miBatWireless, _miBatOff, _miReplaceBh, _miFahrenheit, _miPill, _miTray, _miStartup, _miElevate;
+    private ToolStripMenuItem? _miTwoLine, _miCompact, _miPro, _miBatAuto, _miBatWireless, _miBatOff, _miReplaceBh, _miFahrenheit, _miPill, _miTray, _miStartup, _miElevate, _miDragMove;
 
     private void BuildContextMenu()
     {
@@ -251,6 +260,30 @@ public partial class App : System.Windows.Application
         var openItem = new ToolStripMenuItem("Open Live Dashboard", null, (_, _) => ToggleFlyout());
         openItem.Font = new Font(openItem.Font, System.Drawing.FontStyle.Bold);
         _menu.Items.Add(openItem);
+        _menu.Items.Add("Resize & Move...", null, (_, _) =>
+        {
+            if (_flyout == null || _taskbarWidget == null || _monitor == null) return;
+            if (!_flyout.IsVisible) ToggleFlyout();
+            _flyout.OpenLayoutSection();
+        });
+        _miDragMove = new ToolStripMenuItem("Drag to Move on Taskbar", null, (_, _) =>
+        {
+            if (_taskbarWidget == null) return;
+            _taskbarWidget.DragUnlocked = !_taskbarWidget.DragUnlocked;
+            if (_flyout != null && _flyout.IsVisible) _flyout.SyncLayoutControls();
+            SyncMenuChecks();
+        });
+        _menu.Items.Add(_miDragMove);
+        _menu.Items.Add("Reset Size & Position", null, (_, _) =>
+        {
+            _settings.WidgetScale = 1.0;
+            _settings.UseCustomPosition = false;
+            if (_taskbarWidget != null) _taskbarWidget.DragUnlocked = false;
+            _settings.Save();
+            _taskbarWidget?.ForceRefresh();
+            if (_flyout != null && _flyout.IsVisible) _flyout.SyncLayoutControls();
+            SyncMenuChecks();
+        });
         _menu.Items.Add("Rescan Wireless Batteries", null, (_, _) =>
         {
             _monitor?.RefreshWirelessDevices();
@@ -352,6 +385,7 @@ public partial class App : System.Windows.Application
         if (_miPill != null) _miPill.Checked = _settings.ShowPillBackground;
         if (_miTray != null) _miTray.Checked = _settings.ShowTrayIcon;
         if (_miReplaceBh != null) _miReplaceBh.Checked = _settings.ReplaceBatteryHub;
+        if (_miDragMove != null) _miDragMove.Checked = _taskbarWidget?.DragUnlocked ?? false;
         if (_miStartup != null) _miStartup.Checked = StartupManager.IsAutoStartEnabled();
         if (_miElevate != null) _miElevate.Visible = !StartupManager.IsAdministrator();
     }

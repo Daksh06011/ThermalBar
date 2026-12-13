@@ -50,6 +50,9 @@ public sealed class AppSettings
     public int WarningTempC { get; set; } = 85;
     public int CriticalTempC { get; set; } = 92;
     public int RightOffsetPx { get; set; } = 4;
+    public double WidgetScale { get; set; } = 1.0;
+    public bool UseCustomPosition { get; set; } = false;
+    public double CustomXRatio { get; set; } = 0.72;
 
     private static string SettingsPath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ThermalBar", "settings.json");
