@@ -26,10 +26,10 @@ Lightweight, native-looking Windows 11 taskbar monitor combining live **CPU & GP
 
 Download the latest release from **[GitHub Releases](https://github.com/Daksh06011/ThermalBar/releases/latest)**:
 
-- **`ThermalBar-Setup-v1.3.0-win-x64.exe`** — Universal Windows 10/11 installer:
+- **`ThermalBar-Setup-v1.3.1-win-x64.exe`** — Universal Windows 10/11 installer:
   - Scans and automatically installs any missing prerequisite (`.NET 10 Desktop Runtime`, `VC++ x64 Runtime`, `PawnIO` CPU sensor driver, and `HeadsetControl` wireless audio support) via `winget` or direct official Microsoft / GitHub downloads.
   - Installs to `%LOCALAPPDATA%\Programs\ThermalBar`, sets up Start Menu / Auto-Start / Windows Apps uninstaller, and replaces duplicate standalone `BatteryHub` widgets cleanly.
-- **`ThermalBar-Portable-v1.3.0-win-x64.zip`** — Standalone single-file executable.
+- **`ThermalBar-Portable-v1.3.1-win-x64.zip`** — Standalone single-file executable.
 - **Live Resize & Move:** Adjust taskbar widget scale (`75%–140%`) and horizontal position cleanly via Settings sliders or direct drag-to-move along the taskbar.
 
 ## Universal Hardware & OS Support

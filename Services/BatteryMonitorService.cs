@@ -60,6 +60,11 @@ public sealed class BatteryMonitorService
         fmtid = new Guid("4340A6C5-93FA-4706-972C-7B648008A5A7"),
         pid = 2
     };
+    private static readonly DEVPROPKEY DEVPKEY_Device_ContainerId = new()
+    {
+        fmtid = new Guid("8C7ED206-3F8A-4827-B3AB-AE9E1FAEFC6C"),
+        pid = 2
+    };
 
     private const uint DN_STARTED = 0x00000008;
 
@@ -152,6 +157,16 @@ public sealed class BatteryMonitorService
         return results;
     }
 
+    private sealed record PnpBatteryCandidate(
+        string InstanceId,
+        string CleanName,
+        string RawName,
+        int BatteryPct,
+        bool? IsConnProp,
+        uint? NodeStatus,
+        Guid ContainerId,
+        string? BtMac);
+
     private static List<WirelessBatteryDevice> QueryPnpBatteryDevices()
     {
         var list = new List<WirelessBatteryDevice>();
@@ -159,53 +174,50 @@ public sealed class BatteryMonitorService
         if (devInfo == IntPtr.Zero || devInfo == new IntPtr(-1))
             return list;
 
+        var connectedContainers = new HashSet<Guid>();
+        var connectedMacs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var candidates = new List<PnpBatteryCandidate>();
+
         try
         {
             var data = new SP_DEVINFO_DATA { cbSize = (uint)Marshal.SizeOf<SP_DEVINFO_DATA>() };
             for (uint i = 0; SetupDiEnumDeviceInfo(devInfo, i, ref data); i++)
             {
+                string? instanceId = ReadStringProp(devInfo, ref data, DEVPKEY_Device_InstanceId);
+                bool? isConnProp = ReadBoolProp(devInfo, ref data, DEVPKEY_Device_IsConnected);
+                Guid containerId = ReadGuidProp(devInfo, ref data, DEVPKEY_Device_ContainerId);
+                string? mac = ExtractBluetoothMac(instanceId);
+
+                // Windows 11 places BatteryPercentage on child HFP Hands-Free AG nodes whose own
+                // IsConnected may stay False while the parent Bluetooth radio node or AudioEndpoint
+                // sharing the same ContainerId / BT MAC reports IsConnected = True.
+                if (isConnProp == true && instanceId != null &&
+                    (instanceId.StartsWith("BTH", StringComparison.OrdinalIgnoreCase) ||
+                     instanceId.StartsWith(@"SWD\MMDEVAPI", StringComparison.OrdinalIgnoreCase)))
+                {
+                    if (containerId != Guid.Empty)
+                        connectedContainers.Add(containerId);
+                    if (mac != null)
+                        connectedMacs.Add(mac);
+                }
+
                 int? bat = ReadIntProp(devInfo, ref data, DEVPKEY_Device_BatteryPercentage);
                 if (!bat.HasValue || bat.Value < 0 || bat.Value > 100)
                     continue;
 
-                string instanceId = ReadStringProp(devInfo, ref data, DEVPKEY_Device_InstanceId) ?? $"dev-{i}";
-                string rawName = ReadStringProp(devInfo, ref data, DEVPKEY_Device_FriendlyName)
-                              ?? ReadStringProp(devInfo, ref data, DEVPKEY_NAME)
-                              ?? instanceId;
-                string cleanName = CleanDeviceName(rawName);
-
+                string inst = instanceId ?? $"dev-{i}";
                 // Ignore Microsoft ACPI laptop internal battery nodes if any surface this key
-                if (instanceId.StartsWith(@"ACPI\PNP0C0A", StringComparison.OrdinalIgnoreCase))
+                if (inst.StartsWith(@"ACPI\PNP0C0A", StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                bool? isConnProp = ReadBoolProp(devInfo, ref data, DEVPKEY_Device_IsConnected);
+                string rawName = ReadStringProp(devInfo, ref data, DEVPKEY_Device_FriendlyName)
+                              ?? ReadStringProp(devInfo, ref data, DEVPKEY_NAME)
+                              ?? inst;
+                string cleanName = CleanDeviceName(rawName);
                 uint? nodeStatus = ReadUIntProp(devInfo, ref data, DEVPKEY_Device_DevNodeStatus);
 
-                bool isConnected;
-                if (isConnProp.HasValue)
-                {
-                    isConnected = isConnProp.Value;
-                }
-                else if (instanceId.Contains("BTHENUM", StringComparison.OrdinalIgnoreCase) &&
-                         nodeStatus.HasValue)
-                {
-                    // For Bluetooth HFP Hands-Free AG endpoints, DN_STARTED is set when actively connected
-                    isConnected = (nodeStatus.Value & DN_STARTED) != 0;
-                }
-                else
-                {
-                    isConnected = false;
-                }
-
-                list.Add(new WirelessBatteryDevice
-                {
-                    Id = instanceId,
-                    Name = cleanName,
-                    BatteryPercent = bat.Value,
-                    IsConnected = isConnected,
-                    Source = instanceId.Contains("BTHLE", StringComparison.OrdinalIgnoreCase) ? "Bluetooth LE" : "Bluetooth",
-                    Kind = InferDeviceKind(rawName, instanceId)
-                });
+                candidates.Add(new PnpBatteryCandidate(
+                    inst, cleanName, rawName, bat.Value, isConnProp, nodeStatus, containerId, mac));
             }
         }
         finally
@@ -213,7 +225,56 @@ public sealed class BatteryMonitorService
             SetupDiDestroyDeviceInfoList(devInfo);
         }
 
+        foreach (var c in candidates)
+        {
+            bool isConnected = c.IsConnProp == true
+                || (c.ContainerId != Guid.Empty && connectedContainers.Contains(c.ContainerId))
+                || (c.BtMac != null && connectedMacs.Contains(c.BtMac))
+                || (!c.IsConnProp.HasValue && c.InstanceId.Contains("BTHENUM", StringComparison.OrdinalIgnoreCase) && c.NodeStatus.HasValue && (c.NodeStatus.Value & DN_STARTED) != 0);
+
+            list.Add(new WirelessBatteryDevice
+            {
+                Id = c.InstanceId,
+                Name = c.CleanName,
+                BatteryPercent = c.BatteryPct,
+                IsConnected = isConnected,
+                Source = c.InstanceId.Contains("BTHLE", StringComparison.OrdinalIgnoreCase) ? "Bluetooth LE" : "Bluetooth",
+                Kind = InferDeviceKind(c.RawName, c.InstanceId)
+            });
+        }
+
+        // Ensure connected entries win deduplication over offline duplicates with the same CleanName
+        list.Sort((a, b) => b.IsConnected.CompareTo(a.IsConnected));
         return list;
+    }
+
+    private static string? ExtractBluetoothMac(string? instanceId)
+    {
+        if (string.IsNullOrEmpty(instanceId)) return null;
+        int idx = instanceId.IndexOf("DEV_", StringComparison.OrdinalIgnoreCase);
+        if (idx >= 0 && idx + 16 <= instanceId.Length)
+        {
+            string candidate = instanceId.Substring(idx + 4, 12);
+            if (IsHex12(candidate)) return candidate;
+        }
+        int amp = instanceId.IndexOf("0&", StringComparison.Ordinal);
+        if (amp >= 0 && amp + 14 <= instanceId.Length)
+        {
+            string candidate = instanceId.Substring(amp + 2, 12);
+            if (IsHex12(candidate)) return candidate;
+        }
+        return null;
+    }
+
+    private static bool IsHex12(string s)
+    {
+        if (s.Length != 12) return false;
+        foreach (char ch in s)
+        {
+            if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F')))
+                return false;
+        }
+        return true;
     }
 
     private static List<WirelessBatteryDevice> QueryHeadsetControl(string exePath)
@@ -337,5 +398,12 @@ public sealed class BatteryMonitorService
         var buf = ReadPropBytes(devInfo, ref data, key, out _);
         if (buf == null || buf.Length == 0) return null;
         return buf[0] != 0;
+    }
+
+    private static Guid ReadGuidProp(IntPtr devInfo, ref SP_DEVINFO_DATA data, DEVPROPKEY key)
+    {
+        var buf = ReadPropBytes(devInfo, ref data, key, out _);
+        if (buf == null || buf.Length != 16) return Guid.Empty;
+        return new Guid(buf);
     }
 }
