@@ -104,7 +104,7 @@ public sealed class BatteryMonitorService
         bool charging = ps.BatteryChargeStatus.HasFlag(BatteryChargeStatus.Charging);
         int? remMin = ps.BatteryLifeRemaining > 0 ? ps.BatteryLifeRemaining / 60 : null;
 
-        if (forceRefresh || (DateTime.UtcNow - _lastScanUtc).TotalSeconds >= 4.0)
+        if (forceRefresh || (DateTime.UtcNow - _lastScanUtc).TotalSeconds >= 2.0)
         {
             _lastScanUtc = DateTime.UtcNow;
             _cachedWireless = ScanWirelessDevices();

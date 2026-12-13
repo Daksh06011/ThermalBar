@@ -24,6 +24,28 @@ public sealed class TaskbarWidgetWindow : NativeWindow, IDisposable
 
     public event Action? LeftClicked;
     public event Action<Point>? RightClicked;
+    public event Action? DeviceTopologyChanged;
+
+    private const int WM_DEVICECHANGE = 0x0219;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BITMAPINFOHEADER
+    {
+        public uint biSize;
+        public int biWidth;
+        public int biHeight;
+        public ushort biPlanes;
+        public ushort biBitCount;
+        public uint biCompression;
+        public uint biSizeImage;
+        public int biXPelsPerMeter;
+        public int biYPelsPerMeter;
+        public uint biClrUsed;
+        public uint biClrImportant;
+    }
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFOHEADER pbmi, uint iUsage, out IntPtr ppvBits, IntPtr hSection, uint dwOffset);
 
     [DllImport("user32.dll")]
     private static extern bool UpdateLayeredWindow(
@@ -162,9 +184,9 @@ public sealed class TaskbarWidgetWindow : NativeWindow, IDisposable
         _lastWidthPx = widthPx;
         _lastHeightPx = heightPx;
 
-        using var bmp = TaskbarRenderer.RenderTaskbarWidgetSized(
+        var pbgra = TaskbarRenderer.RenderTaskbarPbgraBytes(
             _latestSnapshot, _settings, _isHovered, lightTaskbar, scale, widthPx, heightPx);
-        PushBitmapToLayeredWindow(bmp);
+        PushPbgraToLayeredWindow(pbgra, widthPx, heightPx);
     }
 
     private int ComputeLeftOfTrayX(IntPtr taskbarHwnd, NativeMethods.RECT tbRect, int widthPx, double scale)
@@ -224,7 +246,7 @@ public sealed class TaskbarWidgetWindow : NativeWindow, IDisposable
         return Math.Max(0, desiredScreenX - tbRect.Left);
     }
 
-    private void PushBitmapToLayeredWindow(Bitmap bmp)
+    private void PushPbgraToLayeredWindow(byte[] pbgraBytes, int widthPx, int heightPx)
     {
         if (Handle == IntPtr.Zero) return;
 
@@ -235,10 +257,22 @@ public sealed class TaskbarWidgetWindow : NativeWindow, IDisposable
 
         try
         {
-            hBitmap = bmp.GetHbitmap(Color.FromArgb(0));
+            var bmi = new BITMAPINFOHEADER
+            {
+                biSize = (uint)Marshal.SizeOf<BITMAPINFOHEADER>(),
+                biWidth = widthPx,
+                biHeight = -heightPx, // top-down DIB matches WPF CopyPixels row order
+                biPlanes = 1,
+                biBitCount = 32,
+                biCompression = 0 // BI_RGB
+            };
+            hBitmap = CreateDIBSection(memDc, ref bmi, 0, out IntPtr bitsPtr, IntPtr.Zero, 0);
+            if (hBitmap == IntPtr.Zero || bitsPtr == IntPtr.Zero) return;
+
+            Marshal.Copy(pbgraBytes, 0, bitsPtr, pbgraBytes.Length);
             oldBitmap = NativeMethods.SelectObject(memDc, hBitmap);
 
-            var size = new NativeMethods.SIZE { cx = bmp.Width, cy = bmp.Height };
+            var size = new NativeMethods.SIZE { cx = widthPx, cy = heightPx };
             var ptSrc = new NativeMethods.POINT { X = 0, Y = 0 };
             var blend = new NativeMethods.BLENDFUNCTION
             {
@@ -334,6 +368,10 @@ public sealed class TaskbarWidgetWindow : NativeWindow, IDisposable
             case NativeMethods.WM_RBUTTONUP:
                 RightClicked?.Invoke(Cursor.Position);
                 return;
+
+            case WM_DEVICECHANGE:
+                DeviceTopologyChanged?.Invoke();
+                break;
 
             case NativeMethods.WM_DISPLAYCHANGE:
             case NativeMethods.WM_DPICHANGED:

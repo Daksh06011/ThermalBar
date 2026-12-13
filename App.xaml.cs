@@ -99,6 +99,11 @@ public partial class App : System.Windows.Application
 
             _taskbarWidget.LeftClicked += ToggleFlyout;
             _taskbarWidget.RightClicked += pt => ShowContextMenu(pt);
+            _taskbarWidget.DeviceTopologyChanged += () =>
+            {
+                _monitor?.RefreshWirelessDevices();
+                Dispatcher.BeginInvoke(TickSample);
+            };
 
             _flyout.SettingsChanged += () =>
             {
@@ -261,10 +266,10 @@ public partial class App : System.Windows.Application
         _menu.Items.Add(styleMenu);
 
         var batMenu = new ToolStripMenuItem("Battery Hub Column");
-        _miBatAuto = new ToolStripMenuItem("Auto (Wireless → Laptop)", null, (_, _) => SetBatteryMode(BatteryDisplayMode.AutoWirelessOrLaptop));
-        _miBatWireless = new ToolStripMenuItem("Wireless Connected Only", null, (_, _) => SetBatteryMode(BatteryDisplayMode.WirelessOnly));
+        _miBatWireless = new ToolStripMenuItem("Dynamic (Show Only When Wireless Connected)", null, (_, _) => SetBatteryMode(BatteryDisplayMode.WirelessOnly));
+        _miBatAuto = new ToolStripMenuItem("Always Show (Wireless → Laptop Fallback)", null, (_, _) => SetBatteryMode(BatteryDisplayMode.AutoWirelessOrLaptop));
         _miBatOff = new ToolStripMenuItem("Off (CPU + GPU Only)", null, (_, _) => SetBatteryMode(BatteryDisplayMode.Off));
-        batMenu.DropDownItems.AddRange(new ToolStripItem[] { _miBatAuto, _miBatWireless, _miBatOff });
+        batMenu.DropDownItems.AddRange(new ToolStripItem[] { _miBatWireless, _miBatAuto, _miBatOff });
         _menu.Items.Add(batMenu);
 
         _miFahrenheit = new ToolStripMenuItem("Use Fahrenheit (°F)", null, (_, _) =>

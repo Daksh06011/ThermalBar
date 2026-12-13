@@ -360,9 +360,9 @@ public partial class FlyoutWindow : Window
         GlassBtn.Content = _settings.ShowPillBackground ? "Pill: Glass" : "Pill: Minimal";
         BatBtn.Content = _settings.BatteryMode switch
         {
-            BatteryDisplayMode.WirelessOnly => "Bar: BT Only",
+            BatteryDisplayMode.WirelessOnly => "Bar: Dynamic BT",
             BatteryDisplayMode.Off => "Bar: Temp Only",
-            _ => "Bar: Auto Bat"
+            _ => "Bar: Always Bat"
         };
         StartupBtn.Content = StartupManager.IsAutoStartEnabled() ? "Auto-Start: On" : "Auto-Start: Off";
     }

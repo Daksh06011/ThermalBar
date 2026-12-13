@@ -40,7 +40,7 @@ public sealed class WirelessBatteryDevice
 public sealed class AppSettings
 {
     public TaskbarStyleMode StyleMode { get; set; } = TaskbarStyleMode.TwoLineNative;
-    public BatteryDisplayMode BatteryMode { get; set; } = BatteryDisplayMode.AutoWirelessOrLaptop;
+    public BatteryDisplayMode BatteryMode { get; set; } = BatteryDisplayMode.WirelessOnly;
     public bool ReplaceBatteryHub { get; set; } = true;
     public bool UseFahrenheit { get; set; } = false;
     public int RefreshMs { get; set; } = 1000;
