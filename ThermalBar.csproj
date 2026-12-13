@@ -10,8 +10,8 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>ThermalBar</AssemblyName>
     <RootNamespace>ThermalBar</RootNamespace>
-    <Version>1.1.0</Version>
-    <Description>Lightweight Windows 11 taskbar monitor for live CPU/GPU temperatures and wireless device batteries.</Description>
+    <Version>1.2.0</Version>
+    <Description>Universal Windows 10/11 taskbar monitor for live CPU/GPU temperatures and dynamic wireless device batteries.</Description>
   </PropertyGroup>
 
   <ItemGroup>

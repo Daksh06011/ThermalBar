@@ -138,18 +138,27 @@ public sealed class HardwareMonitorService : IDisposable
                         switch (s.SensorType)
                         {
                             case SensorType.Temperature:
-                                if (s.Name.Equals("CPU Package", StringComparison.OrdinalIgnoreCase))
+                                if (s.Name.Equals("CPU Package", StringComparison.OrdinalIgnoreCase) ||
+                                    s.Name.Equals("Core (Tctl/Tdie)", StringComparison.OrdinalIgnoreCase) ||
+                                    s.Name.Equals("CPU (Tctl/Tdie)", StringComparison.OrdinalIgnoreCase))
                                 {
                                     cpuTemp = v;
                                     msrActive = true;
-                                    cpuSource = "CPU Package (MSR)";
+                                    cpuSource = s.Name.Contains("Tctl", StringComparison.OrdinalIgnoreCase)
+                                        ? "AMD Tctl/Tdie (MSR)"
+                                        : "CPU Package (MSR)";
                                 }
-                                else if (s.Name.Equals("Core Max", StringComparison.OrdinalIgnoreCase))
+                                else if (s.Name.Equals("Core Max", StringComparison.OrdinalIgnoreCase) ||
+                                         s.Name.Equals("CCD1 (Tdie)", StringComparison.OrdinalIgnoreCase) ||
+                                         s.Name.Equals("CCDs Average (Tdie)", StringComparison.OrdinalIgnoreCase))
                                 {
-                                    cpuCoreMax = v;
+                                    cpuCoreMax = cpuCoreMax.HasValue ? Math.Max(cpuCoreMax.Value, v) : v;
                                 }
-                                else if (cpuTemp == null && s.Name.Contains("Core", StringComparison.OrdinalIgnoreCase)
-                                         && !s.Name.Contains("Distance", StringComparison.OrdinalIgnoreCase))
+                                else if (cpuTemp == null &&
+                                         (s.Name.Contains("Core", StringComparison.OrdinalIgnoreCase) ||
+                                          s.Name.Contains("Tdie", StringComparison.OrdinalIgnoreCase) ||
+                                          s.Name.Contains("Package", StringComparison.OrdinalIgnoreCase)) &&
+                                         !s.Name.Contains("Distance", StringComparison.OrdinalIgnoreCase))
                                 {
                                     cpuCoreMax = cpuCoreMax.HasValue ? Math.Max(cpuCoreMax.Value, v) : v;
                                 }
@@ -161,12 +170,14 @@ public sealed class HardwareMonitorService : IDisposable
                                 break;
 
                             case SensorType.Power:
-                                if (s.Name.Equals("CPU Package", StringComparison.OrdinalIgnoreCase) && v > 0)
+                                if ((s.Name.Equals("CPU Package", StringComparison.OrdinalIgnoreCase) ||
+                                     s.Name.Equals("Package", StringComparison.OrdinalIgnoreCase)) && v > 0)
                                     cpuPower = v;
                                 break;
 
                             case SensorType.Clock:
-                                if (s.Name.Contains("Core", StringComparison.OrdinalIgnoreCase) && v > 100)
+                                if ((s.Name.Contains("Core", StringComparison.OrdinalIgnoreCase) ||
+                                     s.Name.Contains("Clock", StringComparison.OrdinalIgnoreCase)) && v > 100)
                                 {
                                     clockSum += v;
                                     clockCount++;
@@ -207,7 +218,8 @@ public sealed class HardwareMonitorService : IDisposable
                     switch (s.SensorType)
                     {
                         case SensorType.Temperature:
-                            if (s.Name.Equals("GPU Core", StringComparison.OrdinalIgnoreCase))
+                            if (s.Name.Equals("GPU Core", StringComparison.OrdinalIgnoreCase) ||
+                                s.Name.Equals("GPU Edge", StringComparison.OrdinalIgnoreCase))
                                 gpuTemp = v;
                             else if (s.Name.Contains("Hot Spot", StringComparison.OrdinalIgnoreCase))
                                 gpuHotSpot = v;
@@ -216,7 +228,8 @@ public sealed class HardwareMonitorService : IDisposable
                             break;
 
                         case SensorType.Load:
-                            if (s.Name.Equals("GPU Core", StringComparison.OrdinalIgnoreCase))
+                            if (s.Name.Equals("GPU Core", StringComparison.OrdinalIgnoreCase) ||
+                                (!gpuLoad.HasValue && s.Name.Contains("D3D 3D", StringComparison.OrdinalIgnoreCase)))
                                 gpuLoad = v;
                             break;
 
@@ -354,14 +367,22 @@ public sealed class HardwareMonitorService : IDisposable
     private static string CleanCpuName(string raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return "CPU";
-        return raw.Replace("13th Gen ", "").Replace("12th Gen ", "").Replace("14th Gen ", "")
-                  .Replace("Intel(R) ", "").Replace("Core(TM) ", "Core ").Trim();
+        var cleaned = raw.Replace("13th Gen ", "").Replace("12th Gen ", "").Replace("14th Gen ", "")
+                         .Replace("Intel(R) ", "").Replace("Core(TM) ", "Core ").Trim();
+        int procIdx = cleaned.IndexOf("-Core Processor", StringComparison.OrdinalIgnoreCase);
+        if (procIdx > 0)
+        {
+            int sp = cleaned.LastIndexOf(' ', procIdx);
+            if (sp > 4) cleaned = cleaned[..sp];
+        }
+        return cleaned.Replace(" with Radeon Graphics", "", StringComparison.OrdinalIgnoreCase).Trim();
     }
 
     private static string CleanGpuName(string raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return "GPU";
-        return raw.Replace("NVIDIA GeForce ", "").Replace("AMD Radeon ", "").Trim();
+        return raw.Replace("NVIDIA GeForce ", "").Replace("AMD Radeon ", "Radeon ")
+                  .Replace("Intel(R) ", "Intel ").Trim();
     }
 
     public void Dispose()

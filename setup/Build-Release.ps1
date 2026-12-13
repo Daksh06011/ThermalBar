@@ -12,16 +12,17 @@ dotnet publish (Join-Path $root 'ThermalBar.csproj') `
     -o $pubDir
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed" }
 
+$version = '1.2.0'
 $payloadExe = Join-Path $pubDir 'ThermalBar.exe'
-$portableZip = Join-Path $outDir 'ThermalBar-Portable-v1.1.0-win-x64.zip'
+$portableZip = Join-Path $outDir "ThermalBar-Portable-v$version-win-x64.zip"
 if (Test-Path $portableZip) { Remove-Item $portableZip -Force }
 Compress-Archive -Path $payloadExe -DestinationPath $portableZip -CompressionLevel Optimal
 
-Write-Host "2. Compiling native .NET 4.8 Setup Wizard (ThermalBar-Setup-v1.1.0-win-x64.exe)..."
+Write-Host "2. Compiling native .NET 4.8 Universal Setup Wizard (ThermalBar-Setup-v$version-win-x64.exe)..."
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if (-not (Test-Path $csc)) { throw "csc.exe not found at $csc" }
 
-$setupExe = Join-Path $outDir 'ThermalBar-Setup-v1.1.0-win-x64.exe'
+$setupExe = Join-Path $outDir "ThermalBar-Setup-v$version-win-x64.exe"
 $setupCs = Join-Path $PSScriptRoot 'SetupApp.cs'
 
 & $csc /nologo /target:winexe /platform:x64 /optimize+ `

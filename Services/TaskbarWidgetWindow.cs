@@ -219,7 +219,8 @@ public sealed class TaskbarWidgetWindow : NativeWindow, IDisposable
 
             if (cls is "MSTaskListWClass" or "MSTaskSwWClass" or "ReBarWindow32")
             {
-                if (cr.Right < rightBoundaryScreenX)
+                // On Windows 10 ReBarWindow32 spans nearly to TrayNotifyWnd; only clamp to task list when there is room
+                if (cr.Right < rightBoundaryScreenX - (int)Math.Round(24 * scale))
                     centerAppsRightScreenX = Math.Max(centerAppsRightScreenX, cr.Right);
                 return true;
             }

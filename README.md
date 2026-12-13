@@ -26,13 +26,17 @@ Lightweight, native-looking Windows 11 taskbar monitor combining live **CPU & GP
 
 Download the latest release from **[GitHub Releases](https://github.com/Daksh06011/ThermalBar/releases/latest)**:
 
-- **`ThermalBar-Setup-v1.1.0-win-x64.exe`** — Dark Fluent Windows installer (installs to `%LOCALAPPDATA%\Programs\ThermalBar`, configures Start Menu / Auto-Start / Windows Settings uninstaller, and auto-installs `.NET 10 Desktop Runtime` if needed).
-- **`ThermalBar-Portable-v1.1.0-win-x64.zip`** — Standalone single-file executable.
+- **`ThermalBar-Setup-v1.2.0-win-x64.exe`** — Universal Windows 10/11 installer:
+  - Scans and automatically installs any missing prerequisite (`.NET 10 Desktop Runtime`, `VC++ x64 Runtime`, `PawnIO` CPU sensor driver, and `HeadsetControl` wireless audio support) via `winget` or direct official Microsoft / GitHub downloads.
+  - Installs to `%LOCALAPPDATA%\Programs\ThermalBar`, sets up Start Menu / Auto-Start / Windows Apps uninstaller, and replaces duplicate standalone `BatteryHub` widgets cleanly.
+- **`ThermalBar-Portable-v1.2.0-win-x64.zip`** — Standalone single-file executable.
 
-## Requirements
+## Universal Hardware & OS Support
 
-- Windows 11 (x64)
-- [.NET 10 Desktop Runtime / SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
+- **Operating Systems:** Windows 11 & Windows 10 (x64)
+- **CPUs:** Intel Core (Package/Core MSR + ACPI PECI fallback) & AMD Ryzen (`Tctl/Tdie` / `CCD` MSR)
+- **GPUs:** NVIDIA GeForce (NVML + Optimus sleep state), AMD Radeon, and Intel Integrated / Arc
+- **Wireless Batteries:** Bluetooth Classic/LE mice, headsets, earbuds, and controllers (`SetupAPI`) + 2.4 GHz wireless dongles (`HeadsetControl`)
 
 ## Build from Source
 
