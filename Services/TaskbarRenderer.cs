@@ -12,7 +12,6 @@ using WpfFontFamily = System.Windows.Media.FontFamily;
 using WpfPen = System.Windows.Media.Pen;
 using WpfPoint = System.Windows.Point;
 using WpfRect = System.Windows.Rect;
-using WpfSize = System.Windows.Size;
 
 namespace ThermalBar.Services;
 
@@ -44,15 +43,7 @@ public static class TaskbarRenderer
             var primary = connected.OrderBy(d => d.BatteryPercent).First();
             string shortName = ShortDeviceTag(primary.Name);
             string sub = connected.Count > 1 ? $"{shortName} +{connected.Count - 1}" : shortName;
-            string lbl = primary.Kind switch
-            {
-                WirelessDeviceKind.Mouse => "MOUSE",
-                WirelessDeviceKind.Audio => "AUDIO",
-                WirelessDeviceKind.Controller => "PAD",
-                WirelessDeviceKind.Keyboard => "KEYB",
-                _ => "BT"
-            };
-            if (connected.Count > 1) lbl = $"BT·{connected.Count}";
+            string lbl = connected.Count > 1 ? $"BT·{connected.Count}" : "BT";
             return (lbl, $"{primary.BatteryPercent}", sub, primary.BatteryPercent, true, primary.Kind, primary.IsCharging);
         }
 
@@ -87,9 +78,9 @@ public static class TaskbarRenderer
 
         return mode switch
         {
-            TaskbarStyleMode.CompactInline => new System.Drawing.Size(224, h),
-            TaskbarStyleMode.ProMetrics => new System.Drawing.Size(268, h),
-            _ => new System.Drawing.Size(190, h)
+            TaskbarStyleMode.CompactInline => new System.Drawing.Size(214, h),
+            TaskbarStyleMode.ProMetrics => new System.Drawing.Size(262, h),
+            _ => new System.Drawing.Size(184, h)
         };
     }
 
@@ -218,10 +209,10 @@ public static class TaskbarRenderer
                 double? gpuRatio = snap.GpuTempC.HasValue ? Math.Clamp((snap.GpuTempC.Value - 30.0) / 68.0, 0.08, 1.0) : null;
                 double? batRatio = batPct.HasValue ? Math.Clamp(batPct.Value / 100.0, 0.06, 1.0) : null;
 
-                DrawTwoLineColumn(dc, col0, 0, "CPU", cpuNum, snap.CpuTempC.HasValue ? unitStr : "", cpuRatio, cpuCol, labelCol, isLightTaskbar, WirelessDeviceKind.Generic, dpi);
-                DrawTwoLineColumn(dc, col1, 1, "GPU", gpuNum, gpuNum == "IDLE" || !snap.GpuTempC.HasValue ? "" : unitStr, gpuRatio, gpuCol, labelCol, isLightTaskbar, WirelessDeviceKind.Generic, dpi);
+                DrawTwoLineColumn(dc, col0, "CPU", cpuNum, snap.CpuTempC.HasValue ? unitStr : "", cpuRatio, cpuCol, labelCol, isLightTaskbar, dpi);
+                DrawTwoLineColumn(dc, col1, "GPU", gpuNum, gpuNum == "IDLE" || !snap.GpuTempC.HasValue ? "" : unitStr, gpuRatio, gpuCol, labelCol, isLightTaskbar, dpi);
                 if (hasBat)
-                    DrawTwoLineColumn(dc, col2, 2, batLbl, batNum, batPct.HasValue ? "%" : "", batRatio, batCol, labelCol, isLightTaskbar, batKind, dpi);
+                    DrawTwoLineColumn(dc, col2, batLbl, batNum, batPct.HasValue ? "%" : "", batRatio, batCol, labelCol, isLightTaskbar, dpi);
             }
         }
 
@@ -235,7 +226,6 @@ public static class TaskbarRenderer
     private static void DrawTwoLineColumn(
         DrawingContext dc,
         WpfRect box,
-        int kindIndex, // 0=CPU, 1=GPU, 2=Battery/Wireless
         string label,
         string mainNum,
         string unitText,
@@ -243,7 +233,6 @@ public static class TaskbarRenderer
         WpfColor accentCol,
         WpfColor labelCol,
         bool isLight,
-        WirelessDeviceKind devKind,
         double dpi)
     {
         var labelFt = MakeText(label, 8.2, FontWeights.Bold, FrozenBrush(labelCol), dpi);
@@ -251,24 +240,16 @@ public static class TaskbarRenderer
         WpfColor unitCol = WpfColor.FromArgb(205, accentCol.R, accentCol.G, accentCol.B);
         var unitFt = MakeText(unitText, 9.2, FontWeights.SemiBold, FrozenBrush(unitCol), dpi);
 
-        // Top row: crisp thermal dot or micro glyph + uppercase label
+        // Top row: unified 5px status dot + crisp uppercase label across CPU, GPU, and Battery
         double topY = box.Top + 0.5;
         double dotSize = 5.0;
-        double iconSpace = kindIndex == 2 ? 9.5 : dotSize;
-        double row1W = iconSpace + 3.5 + labelFt.Width;
+        double row1W = dotSize + 3.5 + labelFt.Width;
         double row1X = box.Left + (box.Width - row1W) / 2.0;
 
-        if (kindIndex == 2)
-        {
-            DrawCrispDeviceGlyph(dc, new WpfRect(row1X, topY + (labelFt.Height - 8.5) / 2.0, 9.0, 8.5), labelCol, accentCol, devKind);
-        }
-        else
-        {
-            var dotBrush = FrozenBrush(accentCol);
-            double cy = topY + labelFt.Height / 2.0;
-            dc.DrawEllipse(dotBrush, null, new WpfPoint(row1X + dotSize / 2.0, cy), dotSize / 2.0, dotSize / 2.0);
-        }
-        dc.DrawText(labelFt, new WpfPoint(Math.Round(row1X + iconSpace + 3.5), Math.Round(topY)));
+        var dotBrush = FrozenBrush(accentCol);
+        double cy = topY + labelFt.Height / 2.0;
+        dc.DrawEllipse(dotBrush, null, new WpfPoint(row1X + dotSize / 2.0, cy), dotSize / 2.0, dotSize / 2.0);
+        dc.DrawText(labelFt, new WpfPoint(Math.Round(row1X + dotSize + 3.5), Math.Round(topY)));
 
         // Middle row: Large crisp number + lighter unit suffix
         double row2W = numFt.Width + (string.IsNullOrEmpty(unitText) ? 0 : 1.0 + unitFt.Width);
@@ -359,40 +340,6 @@ public static class TaskbarRenderer
         dc.DrawText(subFt, new WpfPoint(subX, Math.Round(topY + numFt.Height - 1.5)));
     }
 
-    private static void DrawCrispDeviceGlyph(DrawingContext dc, WpfRect r, WpfColor strokeCol, WpfColor fillCol, WirelessDeviceKind kind)
-    {
-        var pen = new WpfPen(FrozenBrush(strokeCol), 1.0);
-        pen.Freeze();
-
-        if (kind == WirelessDeviceKind.Mouse)
-        {
-            var body = new WpfRect(Math.Round(r.X + 2) + 0.5, Math.Round(r.Y) + 0.5, 5.0, 8.0);
-            dc.DrawRoundedRectangle(null, pen, body, 2.2, 2.2);
-            dc.DrawLine(pen, new WpfPoint(body.X + 2.5, body.Y + 1.5), new WpfPoint(body.X + 2.5, body.Y + 3.5));
-            return;
-        }
-        if (kind == WirelessDeviceKind.Audio)
-        {
-            var g = new StreamGeometry();
-            using (var ctx = g.Open())
-            {
-                ctx.BeginFigure(new WpfPoint(r.X + 1.5, r.Y + 5.5), false, false);
-                ctx.ArcTo(new WpfPoint(r.X + 7.5, r.Y + 5.5), new WpfSize(3.0, 3.5), 0, false, SweepDirection.Clockwise, true, false);
-            }
-            g.Freeze();
-            dc.DrawGeometry(null, pen, g);
-            dc.DrawRoundedRectangle(FrozenBrush(fillCol), null, new WpfRect(r.X + 0.5, r.Y + 4.5, 2.0, 3.5), 0.8, 0.8);
-            dc.DrawRoundedRectangle(FrozenBrush(fillCol), null, new WpfRect(r.X + 6.5, r.Y + 4.5, 2.0, 3.5), 0.8, 0.8);
-            return;
-        }
-
-        // Crisp battery outline + filled cell
-        var bat = new WpfRect(Math.Round(r.X) + 0.5, Math.Round(r.Y + 1.5) + 0.5, 7.0, 5.0);
-        dc.DrawRoundedRectangle(null, pen, bat, 1.0, 1.0);
-        dc.DrawRectangle(FrozenBrush(strokeCol), null, new WpfRect(bat.Right + 0.5, bat.Y + 1.5, 1.2, 2.2));
-        dc.DrawRectangle(FrozenBrush(fillCol), null, new WpfRect(bat.X + 1.2, bat.Y + 1.2, 4.6, 2.6));
-    }
-
     private static FormattedText MakeText(string text, double emSize, FontWeight weight, WpfBrush brush, double dpi)
     {
         return new FormattedText(
@@ -463,13 +410,14 @@ public static class TaskbarRenderer
     {
         if (!pct.HasValue)
             return isLight ? DColor.FromArgb(180, 71, 85, 105) : DColor.FromArgb(210, 180, 196, 218);
-        if (pct.Value <= 20)
+        // Same emerald -> gold -> orange -> red palette as temperature telemetry
+        if (pct.Value <= 15)
             return isLight ? DColor.FromArgb(255, 220, 38, 38) : DColor.FromArgb(255, 252, 118, 118);
-        if (pct.Value <= 40)
+        if (pct.Value <= 25)
+            return isLight ? DColor.FromArgb(255, 194, 65, 12) : DColor.FromArgb(255, 253, 164, 72);
+        if (pct.Value <= 45)
             return isLight ? DColor.FromArgb(255, 180, 115, 0) : DColor.FromArgb(255, 253, 224, 71);
-        return pluggedOrCharging
-            ? (isLight ? DColor.FromArgb(255, 2, 132, 199) : DColor.FromArgb(255, 103, 232, 249))
-            : (isLight ? DColor.FromArgb(255, 21, 128, 61) : DColor.FromArgb(255, 110, 231, 183));
+        return isLight ? DColor.FromArgb(255, 21, 128, 61) : DColor.FromArgb(255, 110, 231, 183);
     }
 
     public static DColor GetThermalColor(double? tempC, AppSettings settings, bool isLight)
