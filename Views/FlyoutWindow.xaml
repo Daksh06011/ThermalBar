@@ -231,8 +231,8 @@
                 </StackPanel>
             </Border>
 
-            <!-- Unified Battery Panel (Identical TelemetryCard Theme) -->
-            <Border Style="{StaticResource TelemetryCard}" Margin="0,0,0,10">
+            <!-- Unified Battery Panel (Dynamic: visible only when wireless device connected, or Always Bat mode) -->
+            <Border x:Name="BatteryCard" Style="{StaticResource TelemetryCard}" Margin="0,0,0,10" Visibility="Collapsed">
                 <StackPanel>
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -243,12 +243,12 @@
                         <StackPanel>
                             <StackPanel Orientation="Horizontal">
                                 <Ellipse x:Name="BatHeaderDot" Width="6" Height="6" Fill="#6EE7B7" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                <TextBlock Text="BATTERY HUB" Foreground="#94A3B8" FontSize="10" FontWeight="Bold" VerticalAlignment="Center"/>
+                                <TextBlock Text="WIRELESS BATTERY" Foreground="#94A3B8" FontSize="10" FontWeight="Bold" VerticalAlignment="Center"/>
                                 <Border x:Name="BatStateBadge" Style="{StaticResource StatusBadge}" Background="#186EE7B7" BorderBrush="#356EE7B7" Margin="8,0,0,0">
-                                    <TextBlock x:Name="BatStateText" Text="AC POWER" FontSize="9" FontWeight="Bold" Foreground="#6EE7B7"/>
+                                    <TextBlock x:Name="BatStateText" Text="CONNECTED" FontSize="9" FontWeight="Bold" Foreground="#6EE7B7"/>
                                 </Border>
                             </StackPanel>
-                            <TextBlock x:Name="BatNameText" Text="System Battery" Foreground="#E2E8F0" FontSize="11.5" FontWeight="Medium" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock x:Name="BatNameText" Text="Wireless Device" Foreground="#E2E8F0" FontSize="11.5" FontWeight="Medium" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
@@ -270,7 +270,7 @@
                         </Border>
                     </Grid>
 
-                    <!-- Wireless Devices Grid (Matched Typography + Status Dots) -->
+                    <!-- Connected Wireless Devices Grid -->
                     <StackPanel x:Name="WirelessListPanel" Margin="0,0,0,6"/>
 
                     <!-- Battery Footer Stats Row -->
@@ -281,12 +281,12 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel>
-                            <TextBlock Text="LAPTOP" Foreground="#64748B" FontSize="9" FontWeight="Bold"/>
-                            <TextBlock x:Name="BatLaptopStatText" Text="100% · AC" Foreground="#E2E8F0" FontSize="11.5" FontWeight="SemiBold"/>
+                            <TextBlock Text="CONNECTION" Foreground="#64748B" FontSize="9" FontWeight="Bold"/>
+                            <TextBlock x:Name="BatLaptopStatText" Text="Bluetooth LE" Foreground="#E2E8F0" FontSize="11.5" FontWeight="SemiBold"/>
                         </StackPanel>
                         <StackPanel Grid.Column="1">
-                            <TextBlock Text="WIRELESS ACTIVE" Foreground="#64748B" FontSize="9" FontWeight="Bold"/>
-                            <TextBlock x:Name="BatWirelessStatText" Text="0 connected" Foreground="#E2E8F0" FontSize="11.5" FontWeight="SemiBold"/>
+                            <TextBlock Text="DEVICES" Foreground="#64748B" FontSize="9" FontWeight="Bold"/>
+                            <TextBlock x:Name="BatWirelessStatText" Text="1 connected" Foreground="#E2E8F0" FontSize="11.5" FontWeight="SemiBold"/>
                         </StackPanel>
                         <Button Grid.Column="2" Content="Rescan" Style="{StaticResource PillToggle}" Click="RescanWireless_Click" Padding="9,3" FontSize="10.5" VerticalAlignment="Center"/>
                     </Grid>

@@ -13,6 +13,7 @@ public partial class FlyoutWindow : Window
     private readonly AppSettings _settings;
     private readonly HardwareMonitorService _monitor;
     private TelemetrySnapshot _lastSnap = new();
+    private System.Drawing.Rectangle? _lastWidgetRect;
     private bool _allowClose;
 
     public event Action? SettingsChanged;
@@ -40,6 +41,7 @@ public partial class FlyoutWindow : Window
 
     public void PositionNearTaskbarWidget(System.Drawing.Rectangle widgetScreenRect)
     {
+        _lastWidgetRect = widgetScreenRect;
         UpdateLayout();
         var src = PresentationSource.FromVisual(this);
         double scaleX = src?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
@@ -173,6 +175,22 @@ public partial class FlyoutWindow : Window
     private void UpdateBatteryHubCard(TelemetrySnapshot snap)
     {
         var connected = snap.WirelessDevices.Where(d => d.IsConnected).ToList();
+        bool showCard = _settings.BatteryMode switch
+        {
+            BatteryDisplayMode.Off => false,
+            BatteryDisplayMode.WirelessOnly => connected.Count > 0,
+            _ => connected.Count > 0 || snap.LaptopBatteryPct.HasValue
+        };
+
+        var prevVis = BatteryCard.Visibility;
+        BatteryCard.Visibility = showCard ? Visibility.Visible : Visibility.Collapsed;
+        if (!showCard)
+        {
+            if (prevVis != Visibility.Collapsed && IsVisible && _lastWidgetRect.HasValue)
+                PositionNearTaskbarWidget(_lastWidgetRect.Value);
+            return;
+        }
+
         var primaryWireless = connected.OrderBy(d => d.BatteryPercent).FirstOrDefault();
 
         int? heroPct = primaryWireless?.BatteryPercent ?? snap.LaptopBatteryPct;
@@ -180,7 +198,7 @@ public partial class FlyoutWindow : Window
             ? primaryWireless.Name
             : "System Battery";
         string badgeLabel = primaryWireless != null
-            ? (primaryWireless.IsCharging ? "CHARGING" : "WIRELESS")
+            ? (primaryWireless.IsCharging ? "CHARGING" : "ONLINE")
             : (snap.LaptopCharging ? "CHARGING" : (snap.LaptopPluggedIn ? "AC POWER" : "BATTERY"));
 
         var batDCol = TaskbarRenderer.GetBatteryColor(heroPct, false, false);
@@ -195,40 +213,32 @@ public partial class FlyoutWindow : Window
         BatBigUnitText.Foreground = new SolidColorBrush(WpfColor.FromArgb(170, batWpfCol.R, batWpfCol.G, batWpfCol.B));
         ApplyBadgeStyle(BatStateBadge, BatStateText, badgeLabel, batWpfCol);
 
-        // Matching battery gradient bar width & color
         double trackAvailW = BatTrackGrid.ActualWidth > 8 ? BatTrackGrid.ActualWidth - 3.0 : 342.0;
         double ratio = heroPct.HasValue ? Math.Clamp(heroPct.Value / 100.0, 0.04, 1.0) : 0.0;
         BatLevelFill.Width = Math.Max(4, trackAvailW * ratio);
         BatGradStart.Color = WpfColor.FromArgb(65, batWpfCol.R, batWpfCol.G, batWpfCol.B);
         BatGradEnd.Color = WpfColor.FromArgb(220, batWpfCol.R, batWpfCol.G, batWpfCol.B);
 
-        if (snap.LaptopBatteryPct.HasValue)
+        if (primaryWireless != null)
+        {
+            BatLaptopStatText.Text = primaryWireless.Source;
+            BatWirelessStatText.Text = $"{connected.Count} connected";
+        }
+        else
         {
             string lState = snap.LaptopCharging ? "Charging"
                 : (snap.LaptopPluggedIn ? "AC"
                 : (snap.LaptopRemainingMin.HasValue ? $"{snap.LaptopRemainingMin / 60}h {snap.LaptopRemainingMin % 60}m" : "Battery"));
-            BatLaptopStatText.Text = $"{snap.LaptopBatteryPct.Value}% ({lState})";
+            BatLaptopStatText.Text = snap.LaptopBatteryPct.HasValue ? $"{snap.LaptopBatteryPct.Value}% ({lState})" : "Unavailable";
+            BatWirelessStatText.Text = "No wireless";
         }
-        else
-        {
-            BatLaptopStatText.Text = "Unavailable";
-        }
-        BatWirelessStatText.Text = connected.Count > 0
-            ? $"{connected.Count} connected"
-            : $"{snap.WirelessDevices.Count} paired (offline)";
 
         WirelessListPanel.Children.Clear();
-        if (connected.Count > 0)
-        {
-            foreach (var dev in connected.Take(4))
-                WirelessListPanel.Children.Add(BuildDeviceRow(dev));
-        }
-        else if (snap.WirelessDevices.Count > 0)
-        {
-            // Keep panel clean & compact when all wireless gear is offline: show top 2 paired compactly
-            foreach (var dev in snap.WirelessDevices.Take(2))
-                WirelessListPanel.Children.Add(BuildDeviceRow(dev));
-        }
+        foreach (var dev in connected.Take(4))
+            WirelessListPanel.Children.Add(BuildDeviceRow(dev));
+
+        if (prevVis != BatteryCard.Visibility && IsVisible && _lastWidgetRect.HasValue)
+            PositionNearTaskbarWidget(_lastWidgetRect.Value);
     }
 
     private UIElement BuildDeviceRow(WirelessBatteryDevice dev)
