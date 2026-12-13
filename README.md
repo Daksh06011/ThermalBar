@@ -22,6 +22,13 @@ Lightweight, native-looking Windows 11 taskbar monitor combining live **CPU & GP
 
 ![Live Dashboard Flyout](docs/thermalbar_v4_flyout.png)
 
+## Download & Install
+
+Download the latest release from **[GitHub Releases](https://github.com/Daksh06011/ThermalBar/releases/latest)**:
+
+- **`ThermalBar-Setup-v1.1.0-win-x64.exe`** — Dark Fluent Windows installer (installs to `%LOCALAPPDATA%\Programs\ThermalBar`, configures Start Menu / Auto-Start / Windows Settings uninstaller, and auto-installs `.NET 10 Desktop Runtime` if needed).
+- **`ThermalBar-Portable-v1.1.0-win-x64.zip`** — Standalone single-file executable.
+
 ## Requirements
 
 - Windows 11 (x64)

@@ -2,6 +2,8 @@ bin/
 obj/
 dist/
 publish/
+publish_winx64/
+release_out/
 .vs/
 *.user
 *.suo
