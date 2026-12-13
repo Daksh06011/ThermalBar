@@ -5,7 +5,6 @@ using ThermalBar.Models;
 using ThermalBar.Services;
 using WpfColor = System.Windows.Media.Color;
 using WpfPoint = System.Windows.Point;
-using WpfBrushes = System.Windows.Media.Brushes;
 
 namespace ThermalBar.Views;
 
@@ -56,7 +55,7 @@ public partial class FlyoutWindow : Window
         double targetLeft = widgetLeftDip + (widgetWidthDip - ActualWidth) / 2.0;
         targetLeft = Math.Max(8, Math.Min(targetLeft, workW - ActualWidth - 8));
 
-        double desiredHeight = ActualHeight > 10 ? ActualHeight : 420;
+        double desiredHeight = ActualHeight > 10 ? ActualHeight : 520;
         double targetTop = Math.Min(widgetTopDip, workBottom) - desiredHeight - 10;
         if (targetTop < 8) targetTop = 8;
 
@@ -68,39 +67,45 @@ public partial class FlyoutWindow : Window
     {
         _lastSnap = snap;
         bool f = _settings.UseFahrenheit;
+        string unit = f ? "°F" : "°C";
 
-        HardwareSummaryText.Text = $"{snap.CpuName} · {snap.GpuName}";
+        HardwareSummaryText.Text = $"{snap.CpuName}  •  {snap.GpuName}";
 
         if (snap.CpuPreciseMsrActive)
         {
             PrecisionText.Text = "MSR + NVML";
             PrecisionText.Foreground = new SolidColorBrush(WpfColor.FromRgb(110, 231, 183));
-            PrecisionBadge.Background = new SolidColorBrush(WpfColor.FromRgb(6, 78, 59));
-            PrecisionBadge.BorderBrush = new SolidColorBrush(WpfColor.FromRgb(16, 185, 129));
+            PrecisionBadge.Background = new SolidColorBrush(WpfColor.FromArgb(32, 16, 185, 129));
+            PrecisionBadge.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(85, 16, 185, 129));
             PrecisionBadge.ToolTip = "Full Intel Package/Core MSR precision active";
         }
         else
         {
             PrecisionText.Text = "ACPI · Boost";
             PrecisionText.Foreground = new SolidColorBrush(WpfColor.FromRgb(147, 197, 253));
-            PrecisionBadge.Background = new SolidColorBrush(WpfColor.FromRgb(30, 58, 138));
-            PrecisionBadge.BorderBrush = new SolidColorBrush(WpfColor.FromRgb(59, 130, 246));
-            PrecisionBadge.ToolTip = "Click to elevate for direct per-core Intel MSR & CPU Watts";
+            PrecisionBadge.Background = new SolidColorBrush(WpfColor.FromArgb(30, 59, 130, 246));
+            PrecisionBadge.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(85, 96, 165, 250));
+            PrecisionBadge.ToolTip = "Click to elevate for direct Intel MSR & CPU wattage";
         }
 
-        // CPU
+        // CPU Panel (same design language across all 3 cards)
         CpuNameText.Text = snap.CpuName;
-        var cpuBrush = ToWpfBrush(TaskbarRenderer.GetThermalColor(snap.CpuTempC, _settings, false));
-        CpuTempBigText.Text = FormatTempExact(snap.CpuTempC, f);
+        var cpuDCol = TaskbarRenderer.GetThermalColor(snap.CpuTempC, _settings, false);
+        var cpuWpfCol = WpfColor.FromRgb(cpuDCol.R, cpuDCol.G, cpuDCol.B);
+        var cpuBrush = new SolidColorBrush(cpuWpfCol);
+        CpuHeaderDot.Fill = cpuBrush;
+        CpuTempBigText.Text = snap.CpuTempC.HasValue ? $"{TaskbarRenderer.ToDisplayUnit(snap.CpuTempC.Value, f):0.0}" : "--";
         CpuTempBigText.Foreground = cpuBrush;
-        (CpuStateText.Text, CpuStateText.Foreground) = GetThermalStatus(snap.CpuTempC);
-        CpuLoadText.Text = snap.CpuLoadPct.HasValue ? $"{snap.CpuLoadPct:0}%" : "--%";
+        CpuTempUnitText.Text = snap.CpuTempC.HasValue ? unit : "";
+        CpuTempUnitText.Foreground = new SolidColorBrush(WpfColor.FromArgb(170, cpuWpfCol.R, cpuWpfCol.G, cpuWpfCol.B));
+        ApplyBadgeStyle(CpuStateBadge, CpuStateText, GetThermalStatusLabel(snap.CpuTempC), cpuWpfCol);
 
+        CpuLoadText.Text = snap.CpuLoadPct.HasValue ? $"{snap.CpuLoadPct:0}%" : "--%";
         if (snap.CpuPowerW.HasValue && snap.CpuPowerW.Value > 0.5)
         {
             CpuMidLabel.Text = "POWER / CLOCK";
             CpuMidText.Text = snap.CpuClockMhz.HasValue
-                ? $"{snap.CpuPowerW:0.0}W · {snap.CpuClockMhz / 1000.0:0.00} GHz"
+                ? $"{snap.CpuPowerW:0.0}W / {snap.CpuClockMhz / 1000.0:0.00} GHz"
                 : $"{snap.CpuPowerW:0.0} W";
         }
         else
@@ -110,27 +115,35 @@ public partial class FlyoutWindow : Window
         }
         CpuMinMaxText.Text = $"{FormatTempShort(snap.CpuMinC, f)} / {FormatTempShort(snap.CpuMaxC, f)}";
 
-        // GPU
-        string gHotSuffix = snap.GpuHotSpotTempC.HasValue ? $" · Hot {FormatTempShort(snap.GpuHotSpotTempC, f)}" : "";
+        // GPU Panel
+        string gHotSuffix = snap.GpuHotSpotTempC.HasValue ? $" (Hot {FormatTempShort(snap.GpuHotSpotTempC, f)})" : "";
         GpuNameText.Text = snap.GpuName + gHotSuffix;
+        var gpuDCol = TaskbarRenderer.GetThermalColor(snap.GpuTempC, _settings, false);
+        var gpuWpfCol = snap.GpuSleeping && !snap.GpuTempC.HasValue
+            ? WpfColor.FromRgb(148, 163, 184)
+            : WpfColor.FromRgb(gpuDCol.R, gpuDCol.G, gpuDCol.B);
+        var gpuBrush = new SolidColorBrush(gpuWpfCol);
+        GpuHeaderDot.Fill = gpuBrush;
+
         if (snap.GpuSleeping && !snap.GpuTempC.HasValue)
         {
-            GpuTempBigText.Text = "SLEEP";
-            GpuTempBigText.Foreground = new SolidColorBrush(WpfColor.FromRgb(148, 163, 184));
-            GpuStateText.Text = "OPTIMUS IDLE";
-            GpuStateText.Foreground = new SolidColorBrush(WpfColor.FromRgb(148, 163, 184));
+            GpuTempBigText.Text = "IDLE";
+            GpuTempBigText.Foreground = gpuBrush;
+            GpuTempUnitText.Text = "";
+            ApplyBadgeStyle(GpuStateBadge, GpuStateText, "OPTIMUS", gpuWpfCol);
         }
         else
         {
-            var gpuBrush = ToWpfBrush(TaskbarRenderer.GetThermalColor(snap.GpuTempC, _settings, false));
-            GpuTempBigText.Text = FormatTempExact(snap.GpuTempC, f);
+            GpuTempBigText.Text = snap.GpuTempC.HasValue ? $"{TaskbarRenderer.ToDisplayUnit(snap.GpuTempC.Value, f):0.0}" : "--";
             GpuTempBigText.Foreground = gpuBrush;
-            (GpuStateText.Text, GpuStateText.Foreground) = GetThermalStatus(snap.GpuTempC);
+            GpuTempUnitText.Text = snap.GpuTempC.HasValue ? unit : "";
+            GpuTempUnitText.Foreground = new SolidColorBrush(WpfColor.FromArgb(170, gpuWpfCol.R, gpuWpfCol.G, gpuWpfCol.B));
+            ApplyBadgeStyle(GpuStateBadge, GpuStateText, GetThermalStatusLabel(snap.GpuTempC), gpuWpfCol);
         }
 
         string gLoad = snap.GpuLoadPct.HasValue ? $"{snap.GpuLoadPct:0}%" : "--%";
         string gPow = snap.GpuPowerW.HasValue ? $"{snap.GpuPowerW:0.0}W" : "--W";
-        GpuLoadPowerText.Text = snap.GpuSleeping ? "Optimus D3" : $"{gLoad} · {gPow}";
+        GpuLoadPowerText.Text = snap.GpuSleeping ? "Optimus D3" : $"{gLoad} / {gPow}";
 
         string gClk = snap.GpuClockMhz.HasValue ? $"{snap.GpuClockMhz:0} MHz" : "--";
         if (snap.GpuVramUsedMb.HasValue && snap.GpuVramTotalMb.HasValue && snap.GpuVramTotalMb.Value > 0)
@@ -141,120 +154,172 @@ public partial class FlyoutWindow : Window
             string vramStr = usedMb < 1024
                 ? $"{usedMb:0}M/{totalGb:0}G"
                 : $"{usedMb / 1024.0:0.1}/{totalGb:0}G";
-            GpuClockHotText.Text = $"{gClk} · {vramStr}";
+            GpuClockHotText.Text = $"{gClk} / {vramStr}";
         }
         else
         {
             GpuMidLabel.Text = "CLOCK / HOTSPOT";
             string gHot = snap.GpuHotSpotTempC.HasValue ? FormatTempShort(snap.GpuHotSpotTempC, f) : "--";
-            GpuClockHotText.Text = $"{gClk} · {gHot}";
+            GpuClockHotText.Text = $"{gClk} / {gHot}";
         }
-
         GpuMinMaxText.Text = $"{FormatTempShort(snap.GpuMinC, f)} / {FormatTempShort(snap.GpuMaxC, f)}";
 
-        DrawSparkline(CpuChartCanvas, CpuLinePath, CpuFillPath, CpuDot, _monitor.CpuHistory, TaskbarRenderer.GetThermalColor(snap.CpuTempC, _settings, false));
-        DrawSparkline(GpuChartCanvas, GpuLinePath, GpuFillPath, GpuDot, _monitor.GpuHistory, TaskbarRenderer.GetThermalColor(snap.GpuTempC, _settings, false));
+        DrawSparkline(CpuChartCanvas, CpuLinePath, CpuFillPath, CpuDot, _monitor.CpuHistory, cpuDCol);
+        DrawSparkline(GpuChartCanvas, GpuLinePath, GpuFillPath, GpuDot, _monitor.GpuHistory, gpuDCol);
 
-        UpdateBatteryHubSection(snap);
+        UpdateBatteryHubCard(snap);
     }
 
-    private void UpdateBatteryHubSection(TelemetrySnapshot snap)
+    private void UpdateBatteryHubCard(TelemetrySnapshot snap)
     {
+        var connected = snap.WirelessDevices.Where(d => d.IsConnected).ToList();
+        var primaryWireless = connected.OrderBy(d => d.BatteryPercent).FirstOrDefault();
+
+        int? heroPct = primaryWireless?.BatteryPercent ?? snap.LaptopBatteryPct;
+        string heroName = primaryWireless != null
+            ? primaryWireless.Name
+            : "System Battery";
+        string badgeLabel = primaryWireless != null
+            ? (primaryWireless.IsCharging ? "CHARGING" : "WIRELESS")
+            : (snap.LaptopCharging ? "CHARGING" : (snap.LaptopPluggedIn ? "AC POWER" : "BATTERY"));
+
+        var batDCol = TaskbarRenderer.GetBatteryColor(heroPct, false, false);
+        var batWpfCol = WpfColor.FromRgb(batDCol.R, batDCol.G, batDCol.B);
+        var batBrush = new SolidColorBrush(batWpfCol);
+
+        BatHeaderDot.Fill = batBrush;
+        BatNameText.Text = heroName;
+        BatBigPctText.Text = heroPct.HasValue ? $"{heroPct.Value}" : "--";
+        BatBigPctText.Foreground = batBrush;
+        BatBigUnitText.Text = heroPct.HasValue ? "%" : "";
+        BatBigUnitText.Foreground = new SolidColorBrush(WpfColor.FromArgb(170, batWpfCol.R, batWpfCol.G, batWpfCol.B));
+        ApplyBadgeStyle(BatStateBadge, BatStateText, badgeLabel, batWpfCol);
+
+        // Matching battery gradient bar width & color
+        double trackAvailW = BatTrackGrid.ActualWidth > 8 ? BatTrackGrid.ActualWidth - 3.0 : 342.0;
+        double ratio = heroPct.HasValue ? Math.Clamp(heroPct.Value / 100.0, 0.04, 1.0) : 0.0;
+        BatLevelFill.Width = Math.Max(4, trackAvailW * ratio);
+        BatGradStart.Color = WpfColor.FromArgb(65, batWpfCol.R, batWpfCol.G, batWpfCol.B);
+        BatGradEnd.Color = WpfColor.FromArgb(220, batWpfCol.R, batWpfCol.G, batWpfCol.B);
+
         if (snap.LaptopBatteryPct.HasValue)
         {
-            string stateStr = snap.LaptopCharging ? "Charging"
+            string lState = snap.LaptopCharging ? "Charging"
                 : (snap.LaptopPluggedIn ? "AC"
-                : (snap.LaptopRemainingMin.HasValue ? $"{snap.LaptopRemainingMin / 60}h {snap.LaptopRemainingMin % 60}m left" : "On Battery"));
-            LaptopBatText.Text = $"Laptop {snap.LaptopBatteryPct.Value}% · {stateStr}";
-            LaptopBatText.Foreground = ToWpfBrush(TaskbarRenderer.GetBatteryColor(snap.LaptopBatteryPct, snap.LaptopCharging || snap.LaptopPluggedIn, false));
+                : (snap.LaptopRemainingMin.HasValue ? $"{snap.LaptopRemainingMin / 60}h {snap.LaptopRemainingMin % 60}m" : "Battery"));
+            BatLaptopStatText.Text = $"{snap.LaptopBatteryPct.Value}% ({lState})";
         }
         else
         {
-            LaptopBatText.Text = "No System Battery";
-            LaptopBatText.Foreground = new SolidColorBrush(WpfColor.FromRgb(148, 163, 184));
+            BatLaptopStatText.Text = "Unavailable";
         }
+        BatWirelessStatText.Text = connected.Count > 0
+            ? $"{connected.Count} connected"
+            : $"{snap.WirelessDevices.Count} paired (offline)";
 
         WirelessListPanel.Children.Clear();
-        if (snap.WirelessDevices.Count == 0)
+        if (connected.Count > 0)
         {
-            WirelessListPanel.Children.Add(new System.Windows.Controls.TextBlock
-            {
-                Text = "No wireless or Bluetooth battery devices detected yet.",
-                Foreground = new SolidColorBrush(WpfColor.FromRgb(100, 116, 139)),
-                FontSize = 11,
-                Margin = new Thickness(0, 2, 0, 2)
-            });
-            return;
+            foreach (var dev in connected.Take(4))
+                WirelessListPanel.Children.Add(BuildDeviceRow(dev));
         }
-
-        // Show up to 4 most relevant devices (connected first, then paired last-known)
-        foreach (var dev in snap.WirelessDevices.Take(4))
+        else if (snap.WirelessDevices.Count > 0)
         {
-            var row = new System.Windows.Controls.Grid { Margin = new Thickness(0, 2, 0, 2) };
-            row.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
-            row.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
+            // Keep panel clean & compact when all wireless gear is offline: show top 2 paired compactly
+            foreach (var dev in snap.WirelessDevices.Take(2))
+                WirelessListPanel.Children.Add(BuildDeviceRow(dev));
+        }
+    }
 
-            string icon = dev.Kind switch
-            {
-                WirelessDeviceKind.Mouse => "🖱",
-                WirelessDeviceKind.Audio => "🎧",
-                WirelessDeviceKind.Controller => "🎮",
-                WirelessDeviceKind.Keyboard => "⌨",
-                _ => "⚡"
-            };
+    private UIElement BuildDeviceRow(WirelessBatteryDevice dev)
+    {
+        var dCol = dev.IsConnected
+            ? TaskbarRenderer.GetBatteryColor(dev.BatteryPercent, false, false)
+            : System.Drawing.Color.FromArgb(255, 148, 163, 184);
+        var wCol = WpfColor.FromRgb(dCol.R, dCol.G, dCol.B);
 
-            var namePanel = new System.Windows.Controls.StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
-            namePanel.Children.Add(new System.Windows.Controls.TextBlock
-            {
-                Text = $"{icon} {dev.Name}",
-                Foreground = new SolidColorBrush(dev.IsConnected
-                    ? WpfColor.FromRgb(226, 232, 240)
-                    : WpfColor.FromRgb(148, 163, 184)),
-                FontSize = 11.5,
-                FontWeight = dev.IsConnected ? FontWeights.SemiBold : FontWeights.Normal,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = 205
-            });
-            row.Children.Add(namePanel);
+        var row = new System.Windows.Controls.Grid { Margin = new Thickness(0, 2, 0, 2) };
+        row.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
 
-            var statusPill = new System.Windows.Controls.Border
-            {
-                CornerRadius = new CornerRadius(4),
-                Padding = new Thickness(5, 1, 5, 1),
-                Margin = new Thickness(6, 0, 8, 0),
-                Background = new SolidColorBrush(dev.IsConnected
-                    ? WpfColor.FromArgb(40, 16, 185, 129)
-                    : WpfColor.FromArgb(24, 148, 163, 184)),
-                Child = new System.Windows.Controls.TextBlock
-                {
-                    Text = dev.IsConnected ? (dev.IsCharging ? "CHARGING" : "CONNECTED") : "PAIRED",
-                    FontSize = 9,
-                    FontWeight = FontWeights.Bold,
-                    Foreground = new SolidColorBrush(dev.IsConnected
-                        ? WpfColor.FromRgb(110, 231, 183)
-                        : WpfColor.FromRgb(148, 163, 184))
-                }
-            };
-            System.Windows.Controls.Grid.SetColumn(statusPill, 1);
-            row.Children.Add(statusPill);
+        var left = new System.Windows.Controls.StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
+        left.Children.Add(new System.Windows.Shapes.Ellipse
+        {
+            Width = 5,
+            Height = 5,
+            Fill = new SolidColorBrush(wCol),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 7, 0)
+        });
+        left.Children.Add(new System.Windows.Controls.TextBlock
+        {
+            Text = dev.Name,
+            Foreground = new SolidColorBrush(dev.IsConnected
+                ? WpfColor.FromRgb(226, 232, 240)
+                : WpfColor.FromRgb(148, 163, 184)),
+            FontSize = 11.2,
+            FontWeight = dev.IsConnected ? FontWeights.SemiBold : FontWeights.Normal,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxWidth = 225,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        row.Children.Add(left);
 
-            var pctText = new System.Windows.Controls.TextBlock
+        var stateBadge = new System.Windows.Controls.Border
+        {
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(6, 1, 6, 1),
+            Margin = new Thickness(6, 0, 8, 0),
+            BorderThickness = new Thickness(1),
+            BorderBrush = new SolidColorBrush(dev.IsConnected
+                ? WpfColor.FromArgb(60, wCol.R, wCol.G, wCol.B)
+                : WpfColor.FromArgb(30, 148, 163, 184)),
+            Background = new SolidColorBrush(dev.IsConnected
+                ? WpfColor.FromArgb(26, wCol.R, wCol.G, wCol.B)
+                : WpfColor.FromArgb(16, 148, 163, 184)),
+            Child = new System.Windows.Controls.TextBlock
             {
-                Text = $"{dev.BatteryPercent}%",
-                FontSize = 12,
+                Text = dev.IsConnected ? (dev.IsCharging ? "CHARGING" : "ONLINE") : "PAIRED",
+                FontSize = 8.5,
                 FontWeight = FontWeights.Bold,
-                Foreground = dev.IsConnected
-                    ? ToWpfBrush(TaskbarRenderer.GetBatteryColor(dev.BatteryPercent, dev.IsCharging, false))
-                    : new SolidColorBrush(WpfColor.FromRgb(148, 163, 184)),
-                MinWidth = 34,
-                TextAlignment = TextAlignment.Right
-            };
-            System.Windows.Controls.Grid.SetColumn(pctText, 2);
-            row.Children.Add(pctText);
+                Foreground = new SolidColorBrush(wCol)
+            }
+        };
+        System.Windows.Controls.Grid.SetColumn(stateBadge, 1);
+        row.Children.Add(stateBadge);
 
-            WirelessListPanel.Children.Add(row);
-        }
+        var pctText = new System.Windows.Controls.TextBlock
+        {
+            Text = $"{dev.BatteryPercent}%",
+            FontSize = 11.5,
+            FontWeight = FontWeights.Bold,
+            Foreground = new SolidColorBrush(wCol),
+            MinWidth = 34,
+            TextAlignment = TextAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        System.Windows.Controls.Grid.SetColumn(pctText, 2);
+        row.Children.Add(pctText);
+
+        return row;
+    }
+
+    private static void ApplyBadgeStyle(
+        System.Windows.Controls.Border badge,
+        System.Windows.Controls.TextBlock textBlock,
+        string text,
+        WpfColor col)
+    {
+        textBlock.Text = text;
+        textBlock.Foreground = new SolidColorBrush(col);
+        badge.Background = new SolidColorBrush(WpfColor.FromArgb(26, col.R, col.G, col.B));
+        badge.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(65, col.R, col.G, col.B));
+    }
+
+    private void BatTrackGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        UpdateBatteryHubCard(_lastSnap);
     }
 
     private void ChartCanvas_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -320,7 +385,8 @@ public partial class FlyoutWindow : Window
             }
         }
 
-        dot.Fill = ToWpfBrush(color);
+        var wCol = WpfColor.FromRgb(color.R, color.G, color.B);
+        dot.Fill = new SolidColorBrush(wCol);
         System.Windows.Controls.Canvas.SetLeft(dot, lastPt.X - dot.Width / 2);
         System.Windows.Controls.Canvas.SetTop(dot, lastPt.Y - dot.Height / 2);
         dot.Visibility = Visibility.Visible;
@@ -335,7 +401,7 @@ public partial class FlyoutWindow : Window
         var lineGeo = new PathGeometry();
         lineGeo.Figures.Add(lineFig);
         linePath.Data = lineGeo;
-        linePath.Stroke = ToWpfBrush(color);
+        linePath.Stroke = new SolidColorBrush(wCol);
 
         var fillGeo = new PathGeometry();
         fillGeo.Figures.Add(fillFig);
@@ -367,28 +433,18 @@ public partial class FlyoutWindow : Window
         StartupBtn.Content = StartupManager.IsAutoStartEnabled() ? "Auto-Start: On" : "Auto-Start: Off";
     }
 
-    private (string label, SolidColorBrush brush) GetThermalStatus(double? tempC)
+    private string GetThermalStatusLabel(double? tempC)
     {
-        if (!tempC.HasValue)
-            return ("UNAVAILABLE", new SolidColorBrush(WpfColor.FromRgb(148, 163, 184)));
+        if (!tempC.HasValue) return "UNAVAILABLE";
         double t = tempC.Value;
-        if (t >= _settings.CriticalTempC)
-            return ("CRITICAL", new SolidColorBrush(WpfColor.FromRgb(252, 118, 118)));
-        if (t >= _settings.WarningTempC)
-            return ("HOT", new SolidColorBrush(WpfColor.FromRgb(253, 164, 72)));
-        if (t >= 65)
-            return ("WARM", new SolidColorBrush(WpfColor.FromRgb(253, 224, 71)));
-        return ("COOL", new SolidColorBrush(WpfColor.FromRgb(110, 231, 183)));
+        if (t >= _settings.CriticalTempC) return "CRITICAL";
+        if (t >= _settings.WarningTempC) return "HOT";
+        if (t >= 65) return "WARM";
+        return "COOL";
     }
-
-    private static string FormatTempExact(double? c, bool f) =>
-        c.HasValue ? $"{TaskbarRenderer.ToDisplayUnit(c.Value, f):0.0}°{(f ? "F" : "C")}" : "--°";
 
     private static string FormatTempShort(double? c, bool f) =>
         c.HasValue ? $"{Math.Round(TaskbarRenderer.ToDisplayUnit(c.Value, f)):0}°" : "--";
-
-    private static SolidColorBrush ToWpfBrush(System.Drawing.Color c) =>
-        new(WpfColor.FromArgb(c.A, c.R, c.G, c.B));
 
     private void CycleStyle_Click(object sender, RoutedEventArgs e)
     {
