@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Security.Principal;
 using LibreHardwareMonitor.Hardware;
+using Microsoft.Win32;
 using ThermalBar.Models;
 
 namespace ThermalBar.Services;
@@ -13,12 +14,16 @@ public sealed class HardwareMonitorService : IDisposable
     private readonly PerformanceCounter? _cpuLoadCounter;
     private readonly BatteryMonitorService _batteryMonitor = new();
     private bool _disposed;
+    private volatile bool _pendingReopen;
+    private int _consecutiveMsrMisses;
+    private DateTime _lastReopenUtc = DateTime.MinValue;
 
     private double? _cpuMin;
     private double? _cpuMax;
     private double? _gpuMin;
     private double? _gpuMax;
-    private double? _lastKnownGpuTemp;
+    private double? _cpuEma;
+    private double? _gpuEma;
 
     public const int HistoryCapacity = 60;
     public List<double> CpuHistory { get; } = new(HistoryCapacity);
@@ -44,6 +49,7 @@ public sealed class HardwareMonitorService : IDisposable
 
         try { _computer.Open(); } catch { }
 
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
         InitThermalZoneCounters();
 
         try
@@ -90,13 +96,39 @@ public sealed class HardwareMonitorService : IDisposable
         catch { }
     }
 
+    private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Resume)
+            _pendingReopen = true;
+    }
+
+    private void TryReopenHardware()
+    {
+        if ((DateTime.UtcNow - _lastReopenUtc).TotalSeconds < 30)
+            return;
+
+        _lastReopenUtc = DateTime.UtcNow;
+        _pendingReopen = false;
+        _consecutiveMsrMisses = 0;
+        _cpuEma = null;
+        _gpuEma = null;
+
+        try { _computer.Close(); } catch { }
+        try { _computer.Open(); } catch { }
+    }
+
     public TelemetrySnapshot Sample()
     {
         if (_disposed)
             return new TelemetrySnapshot { IsElevated = _isElevated };
 
+        if (_pendingReopen)
+            TryReopenHardware();
+
         string cpuName = "CPU";
         double? cpuTemp = null;
+        double? cpuCoreAvg = null;
+        double? cpuPackage = null;
         double? cpuCoreMax = null;
         double? cpuLoad = null;
         double? cpuPower = null;
@@ -129,55 +161,66 @@ public sealed class HardwareMonitorService : IDisposable
                     cpuName = CleanCpuName(hw.Name);
                     double clockSum = 0;
                     int clockCount = 0;
+                    double coreTempSum = 0;
+                    int coreTempCount = 0;
+                    bool isAmd = hw.Name.Contains("AMD", StringComparison.OrdinalIgnoreCase) ||
+                                 hw.Name.Contains("Ryzen", StringComparison.OrdinalIgnoreCase);
 
                     foreach (var s in hw.Sensors)
                     {
-                        if (!s.Value.HasValue) continue;
+                        if (!s.Value.HasValue || double.IsNaN(s.Value.Value) || double.IsInfinity(s.Value.Value))
+                            continue;
                         double v = s.Value.Value;
 
                         switch (s.SensorType)
                         {
                             case SensorType.Temperature:
-                                if (s.Name.Equals("CPU Package", StringComparison.OrdinalIgnoreCase) ||
-                                    s.Name.Equals("Core (Tctl/Tdie)", StringComparison.OrdinalIgnoreCase) ||
-                                    s.Name.Equals("CPU (Tctl/Tdie)", StringComparison.OrdinalIgnoreCase))
+                                if (v is <= 5 or >= 120) break;
+
+                                if (s.Name.Equals("Core Average", StringComparison.OrdinalIgnoreCase) ||
+                                    s.Name.Equals("CCDs Average (Tdie)", StringComparison.OrdinalIgnoreCase) ||
+                                    (isAmd && (s.Name.Equals("Core (Tctl/Tdie)", StringComparison.OrdinalIgnoreCase) ||
+                                               s.Name.Equals("CPU (Tctl/Tdie)", StringComparison.OrdinalIgnoreCase))))
                                 {
-                                    cpuTemp = v;
-                                    msrActive = true;
-                                    cpuSource = s.Name.Contains("Tctl", StringComparison.OrdinalIgnoreCase)
-                                        ? "AMD Tctl/Tdie (MSR)"
-                                        : "CPU Package (MSR)";
+                                    cpuCoreAvg = v;
+                                }
+                                else if (s.Name.Equals("CPU Package", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    cpuPackage = v;
                                 }
                                 else if (s.Name.Equals("Core Max", StringComparison.OrdinalIgnoreCase) ||
-                                         s.Name.Equals("CCD1 (Tdie)", StringComparison.OrdinalIgnoreCase) ||
-                                         s.Name.Equals("CCDs Average (Tdie)", StringComparison.OrdinalIgnoreCase))
+                                         s.Name.Equals("CCD1 (Tdie)", StringComparison.OrdinalIgnoreCase))
                                 {
                                     cpuCoreMax = cpuCoreMax.HasValue ? Math.Max(cpuCoreMax.Value, v) : v;
                                 }
-                                else if (cpuTemp == null &&
-                                         (s.Name.Contains("Core", StringComparison.OrdinalIgnoreCase) ||
-                                          s.Name.Contains("Tdie", StringComparison.OrdinalIgnoreCase) ||
-                                          s.Name.Contains("Package", StringComparison.OrdinalIgnoreCase)) &&
-                                         !s.Name.Contains("Distance", StringComparison.OrdinalIgnoreCase))
+                                else if ((s.Name.Contains("Core", StringComparison.OrdinalIgnoreCase) ||
+                                          s.Name.Contains("Tdie", StringComparison.OrdinalIgnoreCase)) &&
+                                         !s.Name.Contains("Distance", StringComparison.OrdinalIgnoreCase) &&
+                                         !s.Name.Contains("Package", StringComparison.OrdinalIgnoreCase))
                                 {
+                                    coreTempSum += v;
+                                    coreTempCount++;
                                     cpuCoreMax = cpuCoreMax.HasValue ? Math.Max(cpuCoreMax.Value, v) : v;
                                 }
                                 break;
 
                             case SensorType.Load:
                                 if (s.Name.Equals("CPU Total", StringComparison.OrdinalIgnoreCase))
-                                    cpuLoad = v;
+                                    cpuLoad = Math.Clamp(v, 0, 100);
                                 break;
 
                             case SensorType.Power:
                                 if ((s.Name.Equals("CPU Package", StringComparison.OrdinalIgnoreCase) ||
-                                     s.Name.Equals("Package", StringComparison.OrdinalIgnoreCase)) && v > 0)
+                                     s.Name.Equals("Package", StringComparison.OrdinalIgnoreCase)) &&
+                                    v is > 0 and <= 350)
                                     cpuPower = v;
                                 break;
 
                             case SensorType.Clock:
                                 if ((s.Name.Contains("Core", StringComparison.OrdinalIgnoreCase) ||
-                                     s.Name.Contains("Clock", StringComparison.OrdinalIgnoreCase)) && v > 100)
+                                     s.Name.Contains("Clock", StringComparison.OrdinalIgnoreCase)) &&
+                                    !s.Name.Contains("Bus", StringComparison.OrdinalIgnoreCase) &&
+                                    v is > 100 and < 8000)
                                 {
                                     clockSum += v;
                                     clockCount++;
@@ -186,12 +229,33 @@ public sealed class HardwareMonitorService : IDisposable
                         }
                     }
 
-                    if (!cpuTemp.HasValue && cpuCoreMax.HasValue)
+                    // Prefer Core Average (or computed mean of cores) so transient 1-core turbo spikes in CPU Package don't skew readings
+                    if (cpuCoreAvg.HasValue)
+                    {
+                        cpuTemp = cpuCoreAvg;
+                        msrActive = true;
+                        cpuSource = isAmd ? "AMD Tdie (MSR)" : "Core Average (MSR)";
+                    }
+                    else if (coreTempCount > 0)
+                    {
+                        cpuTemp = coreTempSum / coreTempCount;
+                        msrActive = true;
+                        cpuSource = "Core Average (MSR)";
+                    }
+                    else if (cpuPackage.HasValue)
+                    {
+                        cpuTemp = cpuPackage;
+                        msrActive = true;
+                        cpuSource = "CPU Package (MSR)";
+                    }
+                    else if (cpuCoreMax.HasValue)
                     {
                         cpuTemp = cpuCoreMax;
                         msrActive = true;
-                        cpuSource = "CPU Core Max (MSR)";
+                        cpuSource = "Core Max (MSR)";
                     }
+
+                    cpuCoreMax ??= cpuPackage;
                     if (clockCount > 0)
                         cpuClock = clockSum / clockCount;
                 }
@@ -205,6 +269,16 @@ public sealed class HardwareMonitorService : IDisposable
                 }
             }
 
+            if (_isElevated && !msrActive)
+            {
+                if (++_consecutiveMsrMisses >= 5)
+                    TryReopenHardware();
+            }
+            else
+            {
+                _consecutiveMsrMisses = 0;
+            }
+
             var targetGpu = discreteGpu ?? integratedGpu;
             if (targetGpu != null)
             {
@@ -212,44 +286,47 @@ public sealed class HardwareMonitorService : IDisposable
 
                 foreach (var s in targetGpu.Sensors)
                 {
-                    if (!s.Value.HasValue) continue;
+                    if (!s.Value.HasValue || double.IsNaN(s.Value.Value) || double.IsInfinity(s.Value.Value))
+                        continue;
                     double v = s.Value.Value;
 
                     switch (s.SensorType)
                     {
                         case SensorType.Temperature:
+                            if (v is <= 5 or >= 130) break;
                             if (s.Name.Equals("GPU Core", StringComparison.OrdinalIgnoreCase) ||
                                 s.Name.Equals("GPU Edge", StringComparison.OrdinalIgnoreCase))
                                 gpuTemp = v;
                             else if (s.Name.Contains("Hot Spot", StringComparison.OrdinalIgnoreCase))
                                 gpuHotSpot = v;
-                            else if (!gpuTemp.HasValue)
+                            else if (!gpuTemp.HasValue && v < 120)
                                 gpuTemp = v;
                             break;
 
                         case SensorType.Load:
                             if (s.Name.Equals("GPU Core", StringComparison.OrdinalIgnoreCase) ||
                                 (!gpuLoad.HasValue && s.Name.Contains("D3D 3D", StringComparison.OrdinalIgnoreCase)))
-                                gpuLoad = v;
+                                gpuLoad = Math.Clamp(v, 0, 100);
                             break;
 
                         case SensorType.Power:
-                            if (s.Name.Contains("Package", StringComparison.OrdinalIgnoreCase) ||
-                                s.Name.Contains("GPU Power", StringComparison.OrdinalIgnoreCase))
+                            if ((s.Name.Contains("Package", StringComparison.OrdinalIgnoreCase) ||
+                                 s.Name.Contains("GPU Power", StringComparison.OrdinalIgnoreCase)) &&
+                                v is >= 0 and <= 250)
                                 gpuPower = v;
                             break;
 
                         case SensorType.Clock:
-                            if (s.Name.Equals("GPU Core", StringComparison.OrdinalIgnoreCase))
+                            if (s.Name.Equals("GPU Core", StringComparison.OrdinalIgnoreCase) && v is >= 0 and < 10000)
                                 gpuClock = v;
-                            else if (s.Name.Equals("GPU Memory", StringComparison.OrdinalIgnoreCase))
+                            else if (s.Name.Equals("GPU Memory", StringComparison.OrdinalIgnoreCase) && v is >= 0 and < 15000)
                                 gpuMemClock = v;
                             break;
 
                         case SensorType.SmallData:
-                            if (s.Name.Contains("GPU Memory Used", StringComparison.OrdinalIgnoreCase))
+                            if (s.Name.Contains("GPU Memory Used", StringComparison.OrdinalIgnoreCase) && v >= 0)
                                 gpuVramUsed = v;
-                            else if (s.Name.Contains("GPU Memory Total", StringComparison.OrdinalIgnoreCase))
+                            else if (s.Name.Contains("GPU Memory Total", StringComparison.OrdinalIgnoreCase) && v > 0)
                                 gpuVramTotal = v;
                             break;
                     }
@@ -258,11 +335,7 @@ public sealed class HardwareMonitorService : IDisposable
                 if (!gpuTemp.HasValue && discreteGpu != null)
                 {
                     gpuSleeping = true;
-                    gpuTemp = _lastKnownGpuTemp;
-                }
-                else if (gpuTemp.HasValue)
-                {
-                    _lastKnownGpuTemp = gpuTemp;
+                    _gpuEma = null;
                 }
             }
         }
@@ -274,6 +347,9 @@ public sealed class HardwareMonitorService : IDisposable
             cpuTemp = ReadThermalZoneCelsius();
             cpuSource = cpuTemp.HasValue ? "ACPI PECI Zone" : "Unavailable";
         }
+
+        cpuTemp = SmoothTemp(ref _cpuEma, cpuTemp, alpha: 0.45);
+        gpuTemp = SmoothTemp(ref _gpuEma, gpuTemp, alpha: 0.50);
 
         if (!cpuLoad.HasValue && _cpuLoadCounter != null)
         {
@@ -357,6 +433,22 @@ public sealed class HardwareMonitorService : IDisposable
         return maxTemp;
     }
 
+    private static double? SmoothTemp(ref double? ema, double? raw, double alpha)
+    {
+        if (!raw.HasValue)
+        {
+            ema = null;
+            return null;
+        }
+
+        if (!ema.HasValue || Math.Abs(raw.Value - ema.Value) > 25.0)
+            ema = raw.Value;
+        else
+            ema = ema.Value + alpha * (raw.Value - ema.Value);
+
+        return ema;
+    }
+
     private static void PushHistory(List<double> list, double val)
     {
         if (list.Count >= HistoryCapacity)
@@ -389,6 +481,7 @@ public sealed class HardwareMonitorService : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         foreach (var (c, _) in _tzCounters)
         {
             try { c.Dispose(); } catch { }

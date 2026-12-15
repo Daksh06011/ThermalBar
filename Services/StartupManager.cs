@@ -40,7 +40,7 @@ public static class StartupManager
                     key?.DeleteValue(AppName, false);
                     return true;
                 }
-                key?.SetValue(AppName, $"\"{exePath}\"");
+                key?.SetValue(AppName, $"\"{exePath}\" --startup");
                 return true;
             }
             else
@@ -83,7 +83,7 @@ public static class StartupManager
         {
             var psi = new ProcessStartInfo(
                 "schtasks",
-                $"/create /tn \"{AppName}\" /tr \"\\\"{exePath}\\\"\" /sc ONLOGON /rl HIGHEST /f")
+                $"/create /tn \"{AppName}\" /tr \"\\\"{exePath}\\\" --startup\" /sc ONLOGON /rl HIGHEST /f")
             {
                 CreateNoWindow = true,
                 UseShellExecute = false,
@@ -92,12 +92,34 @@ public static class StartupManager
             };
             using var p = Process.Start(psi);
             p?.WaitForExit(4000);
-            return p?.ExitCode == 0;
+            if (p?.ExitCode != 0) return false;
+
+            using var runKey = Registry.CurrentUser.OpenSubKey(RunKeyPath, true);
+            runKey?.DeleteValue(AppName, false);
+            TryAllowTaskOnBattery();
+            return true;
         }
         catch
         {
             return false;
         }
+    }
+
+    private static void TryAllowTaskOnBattery()
+    {
+        try
+        {
+            var psi = new ProcessStartInfo(
+                "powershell",
+                $"-NoProfile -Command \"$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero); Set-ScheduledTask -TaskName '{AppName}' -Settings $s\"")
+            {
+                CreateNoWindow = true,
+                UseShellExecute = false
+            };
+            using var p = Process.Start(psi);
+            p?.WaitForExit(4000);
+        }
+        catch { }
     }
 
     public static void TryDeleteScheduledTask()

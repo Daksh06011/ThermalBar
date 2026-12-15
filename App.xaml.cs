@@ -51,6 +51,10 @@ public partial class App : System.Windows.Application
         try
         {
             LogDiag("Starting ThermalBar...");
+            bool isSilentLaunch = e.Args.Contains("--startup", StringComparer.OrdinalIgnoreCase)
+                || e.Args.Contains("--elevated-switch", StringComparer.OrdinalIgnoreCase)
+                || e.Args.Contains("--install-startup-task", StringComparer.OrdinalIgnoreCase);
+
             if (e.Args.Contains("--elevated-switch") || e.Args.Contains("--install-startup-task"))
             {
                 Thread.Sleep(550);
@@ -63,13 +67,20 @@ public partial class App : System.Windows.Application
             _mutex = new Mutex(true, @"Local\ThermalBar_SingleInstance_Mutex", out bool createdNew);
             if (!createdNew)
             {
-                try
+                if (!isSilentLaunch)
                 {
-                    using var sig = EventWaitHandle.OpenExisting(@"Local\ThermalBar_ShowFlyout_Event");
-                    sig.Set();
+                    try
+                    {
+                        using var sig = EventWaitHandle.OpenExisting(@"Local\ThermalBar_ShowFlyout_Event");
+                        sig.Set();
+                    }
+                    catch { }
+                    LogDiag("Another instance already holds mutex. Signaled and exiting.");
                 }
-                catch { }
-                LogDiag("Another instance already holds mutex. Signaled and exiting.");
+                else
+                {
+                    LogDiag("Another instance already holds mutex (silent launch). Exiting.");
+                }
                 Shutdown();
                 return;
             }

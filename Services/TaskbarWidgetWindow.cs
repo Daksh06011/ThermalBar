@@ -99,7 +99,12 @@ public sealed class TaskbarWidgetWindow : NativeWindow, IDisposable
 
     private IntPtr FindAndPrepareTaskbarParent()
     {
-        _taskbarHwnd = NativeMethods.FindWindow("Shell_TrayWnd", null);
+        for (int i = 0; i < 40; i++)
+        {
+            _taskbarHwnd = NativeMethods.FindWindow("Shell_TrayWnd", null);
+            if (_taskbarHwnd != IntPtr.Zero) return _taskbarHwnd;
+            Thread.Sleep(250);
+        }
         return _taskbarHwnd;
     }
 

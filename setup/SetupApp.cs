@@ -640,15 +640,25 @@ namespace ThermalBarSetup
 
         private void ConfigureIntegration(string exePath)
         {
+            bool hasScheduledTask = ScheduledTaskExists();
             using (var runKey = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true))
             {
                 if (runKey != null)
                 {
-                    if (_chkAutoStart.Checked)
-                        runKey.SetValue("ThermalBar", "\"" + exePath + "\"");
+                    if (_chkAutoStart.Checked && !hasScheduledTask)
+                        runKey.SetValue("ThermalBar", "\"" + exePath + "\" --startup");
                     else
                         runKey.DeleteValue("ThermalBar", false);
                 }
+            }
+
+            if (_chkAutoStart.Checked && hasScheduledTask)
+            {
+                RunElevatedOrWait("schtasks", "/create /tn ThermalBar /tr \"\\\"" + exePath + "\\\" --startup\" /sc ONLOGON /rl HIGHEST /f", false);
+            }
+            else if (!_chkAutoStart.Checked && hasScheduledTask)
+            {
+                RunElevatedOrWait("schtasks", "/delete /tn ThermalBar /f", false);
             }
 
             string startMenuDir = Path.Combine(
@@ -678,6 +688,30 @@ namespace ThermalBarSetup
                 uninstKey.SetValue("NoModify", 1, RegistryValueKind.DWord);
                 uninstKey.SetValue("NoRepair", 1, RegistryValueKind.DWord);
             }
+        }
+
+        private static bool ScheduledTaskExists()
+        {
+            try
+            {
+                var psi = new ProcessStartInfo("schtasks", "/query /tn ThermalBar")
+                {
+                    CreateNoWindow = true,
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                };
+                using (var p = Process.Start(psi))
+                {
+                    if (p != null)
+                    {
+                        p.WaitForExit(3000);
+                        return p.ExitCode == 0;
+                    }
+                }
+            }
+            catch { }
+            return false;
         }
 
         private static void WriteUninstaller(string dir)
