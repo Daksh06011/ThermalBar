@@ -41,9 +41,9 @@ public static class TaskbarRenderer
         if (connected.Count > 0)
         {
             var primary = connected.OrderBy(d => d.BatteryPercent).First();
-            string shortName = ShortDeviceTag(primary.Name);
-            string sub = connected.Count > 1 ? $"{shortName} +{connected.Count - 1}" : shortName;
-            string lbl = connected.Count > 1 ? $"BT·{connected.Count}" : "BT";
+            string shortTag = ShortDeviceTag(primary.Name, connected.Count > 1 ? 4 : 6);
+            string sub = connected.Count > 1 ? $"{shortTag} +{connected.Count - 1}" : ShortSubLabel(primary.Name);
+            string lbl = connected.Count > 1 ? $"{shortTag}+{connected.Count - 1}" : shortTag;
             return (lbl, $"{primary.BatteryPercent}", sub, primary.BatteryPercent, true, primary.Kind, primary.IsCharging);
         }
 
@@ -56,7 +56,94 @@ public static class TaskbarRenderer
         return ("BT", "--", "Offline", null, false, WirelessDeviceKind.Generic, false);
     }
 
-    private static string ShortDeviceTag(string name)
+    private static readonly Dictionary<string, string> BrandShortMap = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["oneplus"] = "OP", ["realme"] = "R", ["oppo"] = "O", ["samsung"] = "SM",
+        ["xiaomi"] = "XM", ["redmi"] = "RM", ["apple"] = "AP", ["airpods"] = "AP",
+        ["sony"] = "SN", ["logitech"] = "LG", ["steelseries"] = "SS", ["arcticfox"] = "AF",
+        ["miniso"] = "MN", ["noise"] = "NS", ["nothing"] = "NT", ["boat"] = "BT",
+        ["jbl"] = "J", ["asus"] = "AS", ["razer"] = "RZ", ["hyperx"] = "HX",
+        ["corsair"] = "CR", ["anker"] = "AK", ["soundcore"] = "SC", ["skullcandy"] = "SK",
+        ["sennheiser"] = "SH", ["bose"] = "BS", ["beats"] = "BE", ["marshall"] = "MS",
+        ["cmf"] = "CMF", ["hp"] = "HP", ["dell"] = "DL", ["lenovo"] = "LN",
+    };
+
+    private static readonly Dictionary<string, string> WordShortMap = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["buds"] = "B", ["bud"] = "B", ["pods"] = "P", ["pod"] = "P",
+        ["pro"] = "P", ["max"] = "M", ["plus"] = "+", ["lite"] = "L",
+        ["mini"] = "M", ["ultra"] = "U", ["neo"] = "N", ["tune"] = "T",
+        ["wave"] = "W", ["live"] = "L", ["enco"] = "E", ["nord"] = "N",
+        ["air"] = "A", ["mouse"] = "M", ["keyboard"] = "KB",
+    };
+
+    private static readonly HashSet<string> DropWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "le", "bt", "ble", "bluetooth", "wireless", "tws", "audio",
+        "stereo", "headset", "headphone", "headphones", "earbuds",
+        "earphones", "hands-free", "handsfree", "series", "edition", "gen"
+    };
+
+    public static string ShortDeviceTag(string name, int maxLen = 6)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "BT";
+
+        string normalized = System.Text.RegularExpressions.Regex.Replace(name.Trim(), @"\bone\s+plus\b", "OnePlus", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        normalized = System.Text.RegularExpressions.Regex.Replace(normalized, @"(?<=\d)bt\b", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        normalized = System.Text.RegularExpressions.Regex.Replace(normalized, @"\bair(\d+)\b", "Air $1", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+        var rawTokens = normalized.Split(new[] { ' ', '-', '_', '/', '.' }, StringSplitOptions.RemoveEmptyEntries);
+        bool hasBudsWord = rawTokens.Any(t => t.Equals("buds", StringComparison.OrdinalIgnoreCase) || t.Equals("bud", StringComparison.OrdinalIgnoreCase));
+
+        var tokens = new List<string>();
+        foreach (var tok in rawTokens)
+        {
+            if (DropWords.Contains(tok)) continue;
+            if (hasBudsWord && tok.Equals("air", StringComparison.OrdinalIgnoreCase)) continue;
+            tokens.Add(tok);
+        }
+
+        if (tokens.Count == 0) tokens.AddRange(rawTokens);
+        if (tokens.Count == 0) return "BT";
+
+        if (tokens.Count == 1)
+        {
+            string only = BrandShortMap.TryGetValue(tokens[0], out var b) ? b : tokens[0].ToUpperInvariant();
+            return only.Length > maxLen ? only[..maxLen] : only;
+        }
+
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < tokens.Count; i++)
+        {
+            string tok = tokens[i];
+            if (i == 0 && BrandShortMap.TryGetValue(tok, out var brandShort))
+            {
+                sb.Append(brandShort);
+            }
+            else if (WordShortMap.TryGetValue(tok, out var wordShort))
+            {
+                sb.Append(wordShort);
+            }
+            else if (tok.Any(char.IsDigit))
+            {
+                sb.Append(tok.ToUpperInvariant());
+            }
+            else if (i == tokens.Count - 1 && tok.Length <= 3)
+            {
+                sb.Append(tok.ToUpperInvariant());
+            }
+            else
+            {
+                sb.Append(char.ToUpperInvariant(tok[0]));
+            }
+        }
+
+        string tag = sb.ToString();
+        if (string.IsNullOrWhiteSpace(tag)) return "BT";
+        return tag.Length > maxLen ? tag[..maxLen] : tag;
+    }
+
+    private static string ShortSubLabel(string name)
     {
         if (string.IsNullOrWhiteSpace(name)) return "Wireless";
         var parts = name.Split(new[] { ' ', '-' }, StringSplitOptions.RemoveEmptyEntries);
@@ -81,9 +168,9 @@ public static class TaskbarRenderer
         {
             baseW = mode switch
             {
-                TaskbarStyleMode.CompactInline => 214,
-                TaskbarStyleMode.ProMetrics => 262,
-                _ => 184
+                TaskbarStyleMode.CompactInline => 232,
+                TaskbarStyleMode.ProMetrics => 266,
+                _ => 192
             };
         }
         return new System.Drawing.Size((int)Math.Round(baseW * ws), h);
@@ -251,13 +338,19 @@ public static class TaskbarRenderer
         // Top row: unified 5px status dot + crisp uppercase label across CPU, GPU, and Battery
         double topY = box.Top + 0.5;
         double dotSize = Math.Max(4.0, 5.0 * ts);
-        double row1W = dotSize + 3.5 * ts + labelFt.Width;
-        double row1X = box.Left + (box.Width - row1W) / 2.0;
+        double dotGap = 3.5 * ts;
+        if (dotSize + dotGap + labelFt.Width > box.Width)
+        {
+            double fitScale = Math.Max(0.72, (box.Width - dotSize - dotGap) / Math.Max(1.0, labelFt.Width));
+            labelFt = MakeText(label, 8.2 * ts * fitScale, FontWeights.Bold, FrozenBrush(labelCol), dpi);
+        }
+        double row1W = dotSize + dotGap + labelFt.Width;
+        double row1X = box.Left + Math.Max(0.0, (box.Width - row1W) / 2.0);
 
         var dotBrush = FrozenBrush(accentCol);
         double cy = topY + labelFt.Height / 2.0;
         dc.DrawEllipse(dotBrush, null, new WpfPoint(row1X + dotSize / 2.0, cy), dotSize / 2.0, dotSize / 2.0);
-        dc.DrawText(labelFt, new WpfPoint(Math.Round(row1X + dotSize + 3.5 * ts), Math.Round(topY)));
+        dc.DrawText(labelFt, new WpfPoint(Math.Round(row1X + dotSize + dotGap), Math.Round(topY)));
 
         // Middle row: Large crisp number + lighter unit suffix
         double row2W = numFt.Width + (string.IsNullOrEmpty(unitText) ? 0 : 1.0 + unitFt.Width);
