@@ -21,7 +21,7 @@ public static class TaskbarRenderer
 
     private static WpfFontFamily ResolveUiFont()
     {
-        try { return new WpfFontFamily("Segoe UI Variable Text, Segoe UI"); }
+        try { return new WpfFontFamily("Segoe UI, Segoe UI Variable Text"); }
         catch { return new WpfFontFamily("Segoe UI"); }
     }
 
@@ -159,18 +159,18 @@ public static class TaskbarRenderer
         {
             baseW = mode switch
             {
-                TaskbarStyleMode.CompactInline => 148,
-                TaskbarStyleMode.ProMetrics => 176,
-                _ => 128
+                TaskbarStyleMode.CompactInline => 162,
+                TaskbarStyleMode.ProMetrics => 204,
+                _ => 136
             };
         }
         else
         {
             baseW = mode switch
             {
-                TaskbarStyleMode.CompactInline => 232,
-                TaskbarStyleMode.ProMetrics => 266,
-                _ => 192
+                TaskbarStyleMode.CompactInline => 246,
+                TaskbarStyleMode.ProMetrics => 296,
+                _ => 204
             };
         }
         return new System.Drawing.Size((int)Math.Round(baseW * ws), h);
@@ -197,46 +197,46 @@ public static class TaskbarRenderer
         using (var dc = visual.RenderOpen())
         {
             double pillMarginX = 2.0;
-            double basePillH = settings.StyleMode == TaskbarStyleMode.CompactInline ? 32.0 : 38.0;
-            double pillH = Math.Clamp(basePillH * (0.65 + 0.35 * ws), 24.0, Math.Max(26.0, hDip - 3.0));
+            double basePillH = settings.StyleMode == TaskbarStyleMode.CompactInline ? 34.0 : 40.0;
+            double pillH = Math.Clamp(basePillH * (0.65 + 0.35 * ws), 26.0, Math.Max(28.0, hDip - 2.0));
             double pillY = Math.Round((hDip - pillH) / 2.0);
             var pillRect = new WpfRect(pillMarginX, pillY, wDip - pillMarginX * 2, pillH);
 
             if (settings.ShowPillBackground || isHovered)
             {
-                // Sleek Windows 11 native Fluent glass pill: subtly darker translucent slate + crisp specular top highlight
+                // High-contrast Windows 11 Fluent glass pill: rich dark slate backdrop keeps small telemetry text razor sharp
                 WpfColor topFill = isLightTaskbar
-                    ? WpfColor.FromArgb((byte)(isHovered ? 225 : 190), 252, 253, 255)
-                    : WpfColor.FromArgb((byte)(isHovered ? 158 : 112), 11, 17, 30);
+                    ? WpfColor.FromArgb((byte)(isHovered ? 245 : 224), 255, 255, 255)
+                    : WpfColor.FromArgb((byte)(isHovered ? 228 : 198), 13, 20, 35);
                 WpfColor botFill = isLightTaskbar
-                    ? WpfColor.FromArgb((byte)(isHovered ? 205 : 168), 238, 242, 248)
-                    : WpfColor.FromArgb((byte)(isHovered ? 140 : 94), 6, 10, 20);
+                    ? WpfColor.FromArgb((byte)(isHovered ? 232 : 206), 241, 245, 249)
+                    : WpfColor.FromArgb((byte)(isHovered ? 214 : 182), 7, 11, 22);
 
                 var bgBrush = new LinearGradientBrush(topFill, botFill, new WpfPoint(0, 0), new WpfPoint(0, 1));
                 bgBrush.Freeze();
 
                 WpfColor borderCol = isLightTaskbar
-                    ? WpfColor.FromArgb((byte)(isHovered ? 72 : 42), 15, 23, 42)
-                    : WpfColor.FromArgb((byte)(isHovered ? 92 : 44), 255, 255, 255);
+                    ? WpfColor.FromArgb((byte)(isHovered ? 88 : 54), 15, 23, 42)
+                    : WpfColor.FromArgb((byte)(isHovered ? 116 : 68), 255, 255, 255);
                 var borderPen = new WpfPen(new SolidColorBrush(borderCol), 1.0);
                 borderPen.Freeze();
 
                 // Pixel-aligned half-pixel stroke inset so borders look razor sharp at 100% DPI
                 var strokeRect = new WpfRect(pillRect.X + 0.5, pillRect.Y + 0.5, pillRect.Width - 1.0, pillRect.Height - 1.0);
-                dc.DrawRoundedRectangle(bgBrush, borderPen, strokeRect, 7.0, 7.0);
+                dc.DrawRoundedRectangle(bgBrush, borderPen, strokeRect, 8.0, 8.0);
 
                 // Subtle 1px inner top sheen for depth
                 if (!isLightTaskbar)
                 {
-                    var sheenPen = new WpfPen(new SolidColorBrush(WpfColor.FromArgb((byte)(isHovered ? 46 : 26), 255, 255, 255)), 1.0);
+                    var sheenPen = new WpfPen(new SolidColorBrush(WpfColor.FromArgb((byte)(isHovered ? 52 : 30), 255, 255, 255)), 1.0);
                     sheenPen.Freeze();
                     dc.DrawLine(sheenPen, new WpfPoint(pillRect.Left + 8, pillRect.Top + 1.5), new WpfPoint(pillRect.Right - 8, pillRect.Top + 1.5));
                 }
             }
 
-            WpfColor labelCol = isLightTaskbar ? WpfColor.FromArgb(225, 51, 65, 85) : WpfColor.FromArgb(228, 214, 224, 238);
-            WpfColor mutedCol = isLightTaskbar ? WpfColor.FromArgb(185, 71, 85, 105) : WpfColor.FromArgb(190, 158, 174, 198);
-            WpfColor divCol = isLightTaskbar ? WpfColor.FromArgb(44, 15, 23, 42) : WpfColor.FromArgb(42, 255, 255, 255);
+            WpfColor labelCol = isLightTaskbar ? WpfColor.FromArgb(245, 30, 41, 59) : WpfColor.FromArgb(252, 241, 245, 249);
+            WpfColor mutedCol = isLightTaskbar ? WpfColor.FromArgb(230, 51, 65, 85) : WpfColor.FromArgb(245, 203, 213, 225);
+            WpfColor divCol = isLightTaskbar ? WpfColor.FromArgb(48, 15, 23, 42) : WpfColor.FromArgb(52, 255, 255, 255);
 
             var labelBrush = FrozenBrush(labelCol);
             var mutedBrush = FrozenBrush(mutedCol);
@@ -261,18 +261,18 @@ public static class TaskbarRenderer
             for (int c = 1; c < cols; c++)
             {
                 double dx = Math.Round(pillRect.Left + colW * c) + 0.5;
-                dc.DrawLine(divPen, new WpfPoint(dx, pillRect.Top + 8), new WpfPoint(dx, pillRect.Bottom - 8));
+                dc.DrawLine(divPen, new WpfPoint(dx, pillRect.Top + 7), new WpfPoint(dx, pillRect.Bottom - 7));
             }
 
-            var col0 = new WpfRect(pillRect.Left + 2, pillRect.Top + 2, colW - 4, pillRect.Height - 4);
-            var col1 = new WpfRect(pillRect.Left + colW + 2, pillRect.Top + 2, colW - 4, pillRect.Height - 4);
-            var col2 = new WpfRect(pillRect.Left + colW * 2 + 2, pillRect.Top + 2, colW - 4, pillRect.Height - 4);
+            var col0 = new WpfRect(pillRect.Left + 3, pillRect.Top + 2, colW - 6, pillRect.Height - 4);
+            var col1 = new WpfRect(pillRect.Left + colW + 3, pillRect.Top + 2, colW - 6, pillRect.Height - 4);
+            var col2 = new WpfRect(pillRect.Left + colW * 2 + 3, pillRect.Top + 2, colW - 6, pillRect.Height - 4);
 
             var (batLbl, batNum, batSub, batPct, batWireless, batKind, batPlugged) = GetBatteryColumnData(snap);
             WpfColor batCol = ToWpfColor(GetBatteryColor(batPct, batPlugged, isLightTaskbar));
 
-            // Scale typography gently while keeping vertical fit safe inside taskbar height
-            double ts = Math.Clamp(0.45 + 0.55 * ws, 0.82, Math.Min(1.22, (pillRect.Height - 4.0) / 34.0));
+            // Scale typography cleanly while preserving readability inside taskbar height
+            double ts = Math.Clamp(0.45 + 0.55 * ws, 0.86, Math.Min(1.25, (pillRect.Height - 2.0) / 36.0));
 
             if (settings.StyleMode == TaskbarStyleMode.CompactInline)
             {
@@ -284,12 +284,12 @@ public static class TaskbarRenderer
             else if (settings.StyleMode == TaskbarStyleMode.ProMetrics)
             {
                 string cpuSub = snap.CpuPowerW.HasValue && snap.CpuPowerW.Value > 0.5
-                    ? $"{snap.CpuLoadPct ?? 0:0}% · {snap.CpuPowerW:0}W"
+                    ? $"{snap.CpuLoadPct ?? 0:0}% | {snap.CpuPowerW:0}W"
                     : $"{snap.CpuLoadPct ?? 0:0}%";
                 string gpuSub = snap.GpuSleeping
                     ? "Optimus"
                     : (snap.GpuPowerW.HasValue
-                        ? $"{snap.GpuLoadPct ?? 0:0}% · {snap.GpuPowerW:0}W"
+                        ? $"{snap.GpuLoadPct ?? 0:0}% | {snap.GpuPowerW:0}W"
                         : $"{snap.GpuLoadPct ?? 0:0}%");
 
                 DrawProColumn(dc, col0, "CPU", cpuNum, snap.CpuTempC.HasValue ? unitStr : "", cpuSub, cpuCol, labelBrush, mutedBrush, dpi, ts);
@@ -330,10 +330,10 @@ public static class TaskbarRenderer
         double dpi,
         double ts)
     {
-        var labelFt = MakeText(label, 8.2 * ts, FontWeights.Bold, FrozenBrush(labelCol), dpi);
-        var numFt = MakeText(mainNum, 13.5 * ts, FontWeights.Bold, FrozenBrush(accentCol), dpi);
-        WpfColor unitCol = WpfColor.FromArgb(205, accentCol.R, accentCol.G, accentCol.B);
-        var unitFt = MakeText(unitText, 9.2 * ts, FontWeights.SemiBold, FrozenBrush(unitCol), dpi);
+        var labelFt = MakeText(label, 9.0 * ts, FontWeights.Bold, FrozenBrush(labelCol), dpi);
+        var numFt = MakeText(mainNum, 13.8 * ts, FontWeights.Bold, FrozenBrush(accentCol), dpi);
+        WpfColor unitCol = WpfColor.FromArgb(235, accentCol.R, accentCol.G, accentCol.B);
+        var unitFt = MakeText(unitText, 9.4 * ts, FontWeights.Bold, FrozenBrush(unitCol), dpi);
 
         // Top row: unified 5px status dot + crisp uppercase label across CPU, GPU, and Battery
         double topY = box.Top + 0.5;
@@ -342,7 +342,7 @@ public static class TaskbarRenderer
         if (dotSize + dotGap + labelFt.Width > box.Width)
         {
             double fitScale = Math.Max(0.72, (box.Width - dotSize - dotGap) / Math.Max(1.0, labelFt.Width));
-            labelFt = MakeText(label, 8.2 * ts * fitScale, FontWeights.Bold, FrozenBrush(labelCol), dpi);
+            labelFt = MakeText(label, 9.0 * ts * fitScale, FontWeights.Bold, FrozenBrush(labelCol), dpi);
         }
         double row1W = dotSize + dotGap + labelFt.Width;
         double row1X = box.Left + Math.Max(0.0, (box.Width - row1W) / 2.0);
@@ -390,24 +390,35 @@ public static class TaskbarRenderer
         double dpi,
         double ts)
     {
-        var lblFt = MakeText(label, 8.5 * ts, FontWeights.Bold, labelBrush, dpi);
-        var numFt = MakeText(mainNum, 12.0 * ts, FontWeights.Bold, FrozenBrush(accentCol), dpi);
-        var unitFt = MakeText(unitText, 8.8 * ts, FontWeights.SemiBold, FrozenBrush(WpfColor.FromArgb(205, accentCol.R, accentCol.G, accentCol.B)), dpi);
+        var lblFt = MakeText(label, 9.4 * ts, FontWeights.Bold, labelBrush, dpi);
+        var numFt = MakeText(mainNum, 13.2 * ts, FontWeights.Bold, FrozenBrush(accentCol), dpi);
+        var unitFt = MakeText(unitText, 9.4 * ts, FontWeights.Bold, FrozenBrush(WpfColor.FromArgb(235, accentCol.R, accentCol.G, accentCol.B)), dpi);
 
-        double dotD = Math.Max(4.0, 5.0 * ts);
-        double totalW = dotD + 4.0 * ts + lblFt.Width + 4.0 * ts + numFt.Width + (string.IsNullOrEmpty(unitText) ? 0 : 0.8 + unitFt.Width);
+        double dotD = Math.Max(4.5, 5.0 * ts);
+        double dotGap = 4.0 * ts;
+        double lblGap = 4.5 * ts;
+        double totalW = dotD + dotGap + lblFt.Width + lblGap + numFt.Width + (string.IsNullOrEmpty(unitText) ? 0 : 1.0 + unitFt.Width);
+        if (totalW > box.Width)
+        {
+            double fit = Math.Max(0.75, box.Width / totalW);
+            lblFt = MakeText(label, 9.4 * ts * fit, FontWeights.Bold, labelBrush, dpi);
+            numFt = MakeText(mainNum, 13.2 * ts * fit, FontWeights.Bold, FrozenBrush(accentCol), dpi);
+            unitFt = MakeText(unitText, 9.4 * ts * fit, FontWeights.Bold, FrozenBrush(WpfColor.FromArgb(235, accentCol.R, accentCol.G, accentCol.B)), dpi);
+            totalW = dotD + dotGap + lblFt.Width + lblGap + numFt.Width + (string.IsNullOrEmpty(unitText) ? 0 : 1.0 + unitFt.Width);
+        }
+
         double x = Math.Round(box.Left + Math.Max(0, (box.Width - totalW) / 2.0));
         double cy = box.Top + box.Height / 2.0;
 
         dc.DrawEllipse(FrozenBrush(accentCol), null, new WpfPoint(x + dotD / 2.0, cy), dotD / 2.0, dotD / 2.0);
-        x += dotD + 4.0 * ts;
-        dc.DrawText(lblFt, new WpfPoint(x, Math.Round(cy - lblFt.Height / 2.0 + 0.5)));
-        x += lblFt.Width + 4.0 * ts;
+        x = Math.Round(x + dotD + dotGap);
         double numY = Math.Round(cy - numFt.Height / 2.0);
+        dc.DrawText(lblFt, new WpfPoint(x, Math.Round(numY + numFt.Baseline - lblFt.Baseline)));
+        x = Math.Round(x + lblFt.Width + lblGap);
         dc.DrawText(numFt, new WpfPoint(x, numY));
         if (!string.IsNullOrEmpty(unitText))
         {
-            dc.DrawText(unitFt, new WpfPoint(x + numFt.Width + 0.8, numY + numFt.Baseline - unitFt.Baseline));
+            dc.DrawText(unitFt, new WpfPoint(Math.Round(x + numFt.Width + 1.0), Math.Round(numY + numFt.Baseline - unitFt.Baseline)));
         }
     }
 
@@ -424,23 +435,47 @@ public static class TaskbarRenderer
         double dpi,
         double ts)
     {
-        var lblFt = MakeText(label, 8.2 * ts, FontWeights.Bold, labelBrush, dpi);
-        var numFt = MakeText(mainNum, 12.0 * ts, FontWeights.Bold, FrozenBrush(accentCol), dpi);
-        var unitFt = MakeText(unitText, 8.8 * ts, FontWeights.SemiBold, FrozenBrush(WpfColor.FromArgb(205, accentCol.R, accentCol.G, accentCol.B)), dpi);
-        var subFt = MakeText(subText, 8.2 * ts, FontWeights.Normal, mutedBrush, dpi);
+        var lblFt = MakeText(label, 9.5 * ts, FontWeights.Bold, labelBrush, dpi);
+        var numFt = MakeText(mainNum, 13.0 * ts, FontWeights.Bold, FrozenBrush(accentCol), dpi);
+        var unitFt = MakeText(unitText, 9.5 * ts, FontWeights.Bold, FrozenBrush(WpfColor.FromArgb(235, accentCol.R, accentCol.G, accentCol.B)), dpi);
+        var subFt = MakeText(subText, 9.5 * ts, FontWeights.SemiBold, mutedBrush, dpi);
 
-        double row1W = lblFt.Width + 4.0 * ts + numFt.Width + (string.IsNullOrEmpty(unitText) ? 0 : 0.8 + unitFt.Width);
-        double row1X = Math.Round(box.Left + Math.Max(0, (box.Width - row1W) / 2.0));
-        double topY = Math.Round(box.Top + 1.5);
+        double dotD = Math.Max(4.5, 5.0 * ts);
+        double dotGap = 4.0 * ts;
+        double lblGap = 4.5 * ts;
+        double row1W = dotD + dotGap + lblFt.Width + lblGap + numFt.Width + (string.IsNullOrEmpty(unitText) ? 0 : 1.0 + unitFt.Width);
+        if (row1W > box.Width)
+        {
+            double fit = Math.Max(0.75, box.Width / row1W);
+            lblFt = MakeText(label, 9.5 * ts * fit, FontWeights.Bold, labelBrush, dpi);
+            numFt = MakeText(mainNum, 13.0 * ts * fit, FontWeights.Bold, FrozenBrush(accentCol), dpi);
+            unitFt = MakeText(unitText, 9.5 * ts * fit, FontWeights.Bold, FrozenBrush(WpfColor.FromArgb(235, accentCol.R, accentCol.G, accentCol.B)), dpi);
+            row1W = dotD + dotGap + lblFt.Width + lblGap + numFt.Width + (string.IsNullOrEmpty(unitText) ? 0 : 1.0 + unitFt.Width);
+        }
+        if (subFt.Width > box.Width)
+        {
+            double fit = Math.Max(0.75, box.Width / subFt.Width);
+            subFt = MakeText(subText, 9.5 * ts * fit, FontWeights.SemiBold, mutedBrush, dpi);
+        }
 
-        dc.DrawText(lblFt, new WpfPoint(row1X, Math.Round(topY + numFt.Baseline - lblFt.Baseline)));
-        double numX = row1X + lblFt.Width + 4.0 * ts;
+        double rowGap = -2.5 * ts;
+        double totalH = numFt.Height + rowGap + subFt.Height;
+        double topY = Math.Round(box.Top + Math.Max(0.0, (box.Height - totalH) / 2.0) - 2.0);
+
+        double x = Math.Round(box.Left + Math.Max(0, (box.Width - row1W) / 2.0));
+        double lblY = Math.Round(topY + numFt.Baseline - lblFt.Baseline);
+        double dotCy = lblY + lblFt.Height / 2.0;
+        dc.DrawEllipse(FrozenBrush(accentCol), null, new WpfPoint(x + dotD / 2.0, dotCy), dotD / 2.0, dotD / 2.0);
+        x = Math.Round(x + dotD + dotGap);
+        dc.DrawText(lblFt, new WpfPoint(x, lblY));
+        double numX = Math.Round(x + lblFt.Width + lblGap);
         dc.DrawText(numFt, new WpfPoint(numX, topY));
         if (!string.IsNullOrEmpty(unitText))
-            dc.DrawText(unitFt, new WpfPoint(numX + numFt.Width + 0.8, topY + numFt.Baseline - unitFt.Baseline));
+            dc.DrawText(unitFt, new WpfPoint(Math.Round(numX + numFt.Width + 1.0), Math.Round(topY + numFt.Baseline - unitFt.Baseline)));
 
         double subX = Math.Round(box.Left + Math.Max(0, (box.Width - subFt.Width) / 2.0));
-        dc.DrawText(subFt, new WpfPoint(subX, Math.Round(topY + numFt.Height - 1.5 * ts)));
+        double subY = Math.Round(topY + numFt.Height + rowGap);
+        dc.DrawText(subFt, new WpfPoint(subX, subY));
     }
 
     private static FormattedText MakeText(string text, double emSize, FontWeight weight, WpfBrush brush, double dpi)
