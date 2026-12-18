@@ -124,6 +124,15 @@ public partial class App : System.Windows.Application
                 _monitor?.RefreshWirelessDevices();
                 Dispatcher.BeginInvoke(TickSample);
             };
+            _taskbarWidget.HandleRecreated += () =>
+            {
+                LogDiag($"TaskbarWidget recreated handle={_taskbarWidget.Handle} rect={_taskbarWidget.GetScreenRect()}");
+                if (_trayIcon != null && _settings.ShowTrayIcon)
+                {
+                    _trayIcon.Visible = false;
+                    _trayIcon.Visible = true;
+                }
+            };
 
             _flyout.SettingsChanged += () =>
             {
@@ -233,6 +242,8 @@ public partial class App : System.Windows.Application
             return;
         }
 
+        if (_taskbarWidget.Handle == IntPtr.Zero)
+            _taskbarWidget.RepositionAndRender(forceRender: true);
         _flyout.RefreshButtonLabels();
         var snap = TickSample() ?? _lastSnap ?? _monitor.Sample();
         _flyout.UpdateView(snap);

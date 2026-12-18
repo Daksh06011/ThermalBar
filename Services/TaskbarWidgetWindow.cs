@@ -25,6 +25,8 @@ public sealed class TaskbarWidgetWindow : NativeWindow, IDisposable
     private int _maxTravelX = 1200;
 
     private string _lastRenderKey = "";
+    private int _lastTargetX = int.MinValue;
+    private int _lastTargetY = int.MinValue;
     private int _lastWidthPx;
     private int _lastHeightPx;
 
@@ -32,6 +34,7 @@ public sealed class TaskbarWidgetWindow : NativeWindow, IDisposable
     public event Action<Point>? RightClicked;
     public event Action? DeviceTopologyChanged;
     public event Action? PositionMoved;
+    public event Action? HandleRecreated;
 
     private const int WM_DEVICECHANGE = 0x0219;
     private const int WM_LBUTTONDOWN = 0x0201;
@@ -80,6 +83,19 @@ public sealed class TaskbarWidgetWindow : NativeWindow, IDisposable
         _settings = settings;
         _taskbarCreatedMsg = NativeMethods.RegisterWindowMessage("TaskbarCreated");
 
+        IntPtr tb = FindAndPrepareTaskbarParent();
+        if (tb != IntPtr.Zero)
+        {
+            CreateWidgetHandle(tb);
+            RepositionAndRender(forceRender: true);
+        }
+    }
+
+    private void CreateWidgetHandle(IntPtr taskbarHwnd)
+    {
+        if (Handle != IntPtr.Zero)
+            ReleaseHandle();
+
         var cp = new CreateParams
         {
             ClassName = null,
@@ -90,11 +106,11 @@ public sealed class TaskbarWidgetWindow : NativeWindow, IDisposable
             Y = 0,
             Width = 140,
             Height = 48,
-            Parent = FindAndPrepareTaskbarParent()
+            Parent = taskbarHwnd
         };
 
         CreateHandle(cp);
-        RepositionAndRender(forceRender: true);
+        _taskbarHwnd = taskbarHwnd;
     }
 
     private IntPtr FindAndPrepareTaskbarParent()
@@ -129,12 +145,28 @@ public sealed class TaskbarWidgetWindow : NativeWindow, IDisposable
 
     public void RepositionAndRender(bool forceRender)
     {
-        if (_disposed || Handle == IntPtr.Zero) return;
+        if (_disposed) return;
 
         IntPtr tb = NativeMethods.FindWindow("Shell_TrayWnd", null);
-        if (tb == IntPtr.Zero) return;
+        if (tb == IntPtr.Zero || !NativeMethods.GetWindowRect(tb, out var tbRect) || tbRect.Height <= 0)
+            return;
 
-        if (tb != _taskbarHwnd || NativeMethods.GetParent(Handle) != tb)
+        bool recreated = false;
+        if (Handle == IntPtr.Zero || !NativeMethods.IsWindow(Handle))
+        {
+            // Explorer restarted and destroyed Shell_TrayWnd children; recreate on the new taskbar
+            CreateWidgetHandle(tb);
+            if (Handle == IntPtr.Zero) return;
+            _lastRenderKey = "";
+            _lastTargetX = int.MinValue;
+            _lastTargetY = int.MinValue;
+            _isHovered = false;
+            _mouseTracking = false;
+            _hiddenForFullscreen = false;
+            recreated = true;
+            forceRender = true;
+        }
+        else if (tb != _taskbarHwnd || NativeMethods.GetParent(Handle) != tb)
         {
             _taskbarHwnd = tb;
             NativeMethods.SetParent(Handle, tb);
@@ -149,6 +181,7 @@ public sealed class TaskbarWidgetWindow : NativeWindow, IDisposable
                 NativeMethods.SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0,
                     NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_HIDEWINDOW);
             }
+            if (recreated) HandleRecreated?.Invoke();
             return;
         }
         else if (_hiddenForFullscreen)
@@ -156,9 +189,6 @@ public sealed class TaskbarWidgetWindow : NativeWindow, IDisposable
             _hiddenForFullscreen = false;
             forceRender = true;
         }
-
-        if (!NativeMethods.GetWindowRect(tb, out var tbRect) || tbRect.Height <= 0)
-            return;
 
         uint dpi = NativeMethods.GetDpiForWindow(tb);
         double scale = dpi > 0 ? dpi / 96.0 : 1.0;
@@ -175,14 +205,27 @@ public sealed class TaskbarWidgetWindow : NativeWindow, IDisposable
         _currentX = targetX;
         int targetY = 0;
 
-        NativeMethods.SetWindowPos(
-            Handle,
-            IntPtr.Zero, // HWND_TOP so it sits above DesktopWindowContentBridge
-            targetX,
-            targetY,
-            widthPx,
-            heightPx,
-            NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
+        bool needsPos = forceRender
+            || targetX != _lastTargetX
+            || targetY != _lastTargetY
+            || widthPx != _lastWidthPx
+            || heightPx != _lastHeightPx
+            || !NativeMethods.IsWindowVisible(Handle)
+            || NativeMethods.GetWindow(tb, NativeMethods.GW_CHILD) != Handle;
+
+        if (needsPos)
+        {
+            NativeMethods.SetWindowPos(
+                Handle,
+                IntPtr.Zero, // HWND_TOP so it sits above DesktopWindowContentBridge
+                targetX,
+                targetY,
+                widthPx,
+                heightPx,
+                NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
+            _lastTargetX = targetX;
+            _lastTargetY = targetY;
+        }
 
         bool lightTaskbar = IsLightTaskbar();
         var batData = TaskbarRenderer.GetBatteryColumnData(_latestSnapshot);
@@ -211,7 +254,10 @@ public sealed class TaskbarWidgetWindow : NativeWindow, IDisposable
             TaskbarRenderer.GetThermalColor(_latestSnapshot.GpuTempC, _settings, lightTaskbar).ToArgb());
 
         if (!forceRender && renderKey == _lastRenderKey && widthPx == _lastWidthPx && heightPx == _lastHeightPx)
+        {
+            if (recreated) HandleRecreated?.Invoke();
             return;
+        }
 
         _lastRenderKey = renderKey;
         _lastWidthPx = widthPx;
@@ -220,6 +266,7 @@ public sealed class TaskbarWidgetWindow : NativeWindow, IDisposable
         var pbgra = TaskbarRenderer.RenderTaskbarPbgraBytes(
             _latestSnapshot, _settings, _isHovered, lightTaskbar, scale, widthPx, heightPx);
         PushPbgraToLayeredWindow(pbgra, widthPx, heightPx);
+        if (recreated) HandleRecreated?.Invoke();
     }
 
     private int ComputeLeftOfTrayX(IntPtr taskbarHwnd, NativeMethods.RECT tbRect, int widthPx, double scale)
